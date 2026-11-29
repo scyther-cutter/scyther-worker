@@ -1,0 +1,221 @@
+package amqp
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+
+	"github.com/scyther-cutter/scyther-worker/internal/app"
+	"github.com/scyther-cutter/scyther-worker/internal/domain"
+	"github.com/scyther-cutter/scyther-worker/internal/messaging"
+	"github.com/scyther-cutter/scyther-worker/internal/testutil"
+)
+
+type fakeAck struct{ result string }
+
+func (a *fakeAck) Ack(uint64, bool) error { a.result = "ack"; return nil }
+func (a *fakeAck) Nack(_ uint64, _ bool, requeue bool) error {
+	if requeue {
+		a.result = "nack-requeue"
+	} else {
+		a.result = "nack-dlq"
+	}
+	return nil
+}
+func (a *fakeAck) Reject(_ uint64, requeue bool) error { return a.Nack(0, false, requeue) }
+
+type rawPublish struct {
+	exchange, key string
+	msg           amqp.Publishing
+}
+
+type fakeRaw struct {
+	err       error
+	published []rawPublish
+}
+
+func (f *fakeRaw) PublishRaw(_ context.Context, exchange, key string, msg amqp.Publishing) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.published = append(f.published, rawPublish{exchange, key, msg})
+	return nil
+}
+
+type fakeHandler struct {
+	outcome app.Outcome
+	err     error
+	gotCmd  domain.ProcessCommand
+	gotTP   string
+}
+
+func (h *fakeHandler) Execute(ctx context.Context, cmd domain.ProcessCommand) (app.Outcome, error) {
+	h.gotCmd = cmd
+	h.gotTP = Traceparent(ctx)
+	return h.outcome, h.err
+}
+
+func newTestConsumer(raw *fakeRaw) *Consumer {
+	return &Consumer{
+		queue:     "scyther-worker.process",
+		publisher: raw,
+		events:    messaging.Factory{NewID: func() string { return "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a" }, Now: time.Now},
+		log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+}
+
+func delivery(t *testing.T, body []byte) (amqp.Delivery, *fakeAck) {
+	ack := &fakeAck{}
+	return amqp.Delivery{
+		Acknowledger: ack,
+		Body:         body,
+		Headers:      amqp.Table{"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"},
+	}, ack
+}
+
+func commandBody(t *testing.T, attempt int) []byte {
+	body := testutil.ReadExample(t, "cmd.video.process.json")
+	if attempt == 1 {
+		return body
+	}
+	cmd, err := messaging.DecodeCommand(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Attempt = attempt - 1
+	f := messaging.Factory{NewID: func() string { return "c0a8012e-5f3b-4e2a-9d1c-6b7a8e9f0a1b" }, Now: time.Now}
+	return f.NextAttempt(cmd).JSON()
+}
+
+func TestHandleRoutesByOutcome(t *testing.T) {
+	cases := []struct {
+		name      string
+		attempt   int
+		outcome   app.Outcome
+		err       error
+		wantAck   string
+		wantQueue string
+	}{
+		{"concluído", 1, app.OutcomeCompleted, nil, "ack", ""},
+		{"falha definitiva", 1, app.OutcomeFailed, nil, "ack", ""},
+		{"retry após tentativa 1", 1, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.5s"},
+		{"retry após tentativa 2", 2, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.30s"},
+		{"esgotou", 3, app.OutcomeExhausted, nil, "ack", "scyther-worker.process.dlq"},
+		{"retry sem fila de espera", 3, app.OutcomeRetry, nil, "nack-dlq", ""},
+		{"falha ao publicar evento", 1, 0, app.ErrPublish, "nack-requeue", ""},
+		{"shutdown no meio", 1, 0, context.Canceled, "nack-requeue", ""},
+		{"erro inesperado", 1, 0, errors.New("bug"), "nack-dlq", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := &fakeHandler{outcome: c.outcome, err: c.err}
+			raw := &fakeRaw{}
+			d, ack := delivery(t, commandBody(t, c.attempt))
+
+			newTestConsumer(raw).handle(context.Background(), h, d)
+
+			if ack.result != c.wantAck {
+				t.Errorf("ack = %s, want %s", ack.result, c.wantAck)
+			}
+			if c.wantQueue == "" {
+				if len(raw.published) != 0 {
+					t.Errorf("não devia republicar, publicou %+v", raw.published)
+				}
+				return
+			}
+			if len(raw.published) != 1 {
+				t.Fatalf("esperava 1 republicação, veio %d", len(raw.published))
+			}
+			p := raw.published[0]
+			if p.exchange != "" || p.key != c.wantQueue {
+				t.Errorf("republicou em %q/%q, want exchange padrão e %s", p.exchange, p.key, c.wantQueue)
+			}
+			if p.msg.DeliveryMode != amqp.Persistent || p.msg.Headers["traceparent"] == nil {
+				t.Errorf("republicação deve ser persistente e manter o traceparent: %+v", p.msg)
+			}
+		})
+	}
+}
+
+func TestHandleRetryIncrementsAttempt(t *testing.T) {
+	h := &fakeHandler{outcome: app.OutcomeRetry}
+	raw := &fakeRaw{}
+	d, _ := delivery(t, commandBody(t, 1))
+
+	newTestConsumer(raw).handle(context.Background(), h, d)
+
+	testutil.AssertMatchesSchema(t, "cmd.video.process.v1", raw.published[0].msg.Body)
+	cmd, err := messaging.DecodeCommand(raw.published[0].msg.Body)
+	if err != nil || cmd.Attempt != 2 {
+		t.Fatalf("a nova tentativa deve ter attempt 2, veio %d (%v)", cmd.Attempt, err)
+	}
+	if raw.published[0].msg.MessageId != cmd.MessageID {
+		t.Errorf("propriedade message_id deve acompanhar o messageId do envelope")
+	}
+}
+
+func TestHandleRetryPublishFailureRequeues(t *testing.T) {
+	h := &fakeHandler{outcome: app.OutcomeRetry}
+	raw := &fakeRaw{err: errors.New("broker fora")}
+	d, ack := delivery(t, commandBody(t, 1))
+
+	newTestConsumer(raw).handle(context.Background(), h, d)
+
+	if ack.result != "nack-requeue" {
+		t.Fatalf("se não conseguiu agendar o retry, a mensagem volta para a fila; veio %s", ack.result)
+	}
+}
+
+func TestHandleInvalidMessageGoesToDLQ(t *testing.T) {
+	h := &fakeHandler{}
+	d, ack := delivery(t, []byte(`{"isto": "não é um comando"}`))
+
+	newTestConsumer(&fakeRaw{}).handle(context.Background(), h, d)
+
+	if ack.result != "nack-dlq" {
+		t.Fatalf("mensagem inválida vai para a DLQ, veio %s", ack.result)
+	}
+	if h.gotCmd.VideoID != "" {
+		t.Fatal("o caso de uso não deve ser chamado com mensagem inválida")
+	}
+}
+
+func TestHandlePropagatesTraceparent(t *testing.T) {
+	h := &fakeHandler{outcome: app.OutcomeCompleted}
+	d, _ := delivery(t, commandBody(t, 1))
+
+	newTestConsumer(&fakeRaw{}).handle(context.Background(), h, d)
+
+	if h.gotTP != "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" {
+		t.Fatalf("traceparent não chegou ao caso de uso: %q", h.gotTP)
+	}
+}
+
+func TestTraceparentIsGeneratedWhenMissing(t *testing.T) {
+	tp := Traceparent(context.Background())
+	if len(tp) != 55 || tp[:3] != "00-" {
+		t.Fatalf("traceparent gerado inválido: %q", tp)
+	}
+}
+
+func TestRequeueAllNacksEverythingLeft(t *testing.T) {
+	acks := []*fakeAck{{}, {}}
+	deliveries := make(chan amqp.Delivery, len(acks))
+	for _, a := range acks {
+		deliveries <- amqp.Delivery{Acknowledger: a}
+	}
+	close(deliveries)
+
+	requeueAll(deliveries)
+
+	for i, a := range acks {
+		if a.result != "nack-requeue" {
+			t.Errorf("mensagem %d: %s, want nack-requeue", i, a.result)
+		}
+	}
+}
