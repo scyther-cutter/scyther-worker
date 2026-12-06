@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "evt.video.completed.v1.schema.json",
   "title": "evt.video.completed v1",
-  "description": "Frames extraídos, zip e miniatura gravados no S3. Consumido pela scyther-api (status COMPLETED) e pelo scyther-notifier (e-mail de conclusão).",
+  "description": "Frames extraídos, zip e miniatura gravados no S3. Consumido pela scyther-api (status COMPLETED) e pelo scyther-notification (e-mail de conclusão).",
   "allOf": [{ "$ref": "envelope.schema.json" }],
   "properties": {
     "type": { "const": "evt.video.completed" },

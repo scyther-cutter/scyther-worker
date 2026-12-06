@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "evt.video.failed.v1.schema.json",
   "title": "evt.video.failed v1",
-  "description": "Falha definitiva: erro não recuperável ou última tentativa esgotada (ADR 0005). Consumido pela scyther-api (status FAILED) e pelo scyther-notifier (e-mail de falha).",
+  "description": "Falha definitiva: erro não recuperável ou última tentativa esgotada (ADR 0005). Consumido pela scyther-api (status FAILED) e pelo scyther-notification (e-mail de falha).",
   "allOf": [{ "$ref": "envelope.schema.json" }],
   "properties": {
     "type": { "const": "evt.video.failed" },
