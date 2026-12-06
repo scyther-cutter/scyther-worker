@@ -27,7 +27,6 @@ import (
 	"github.com/scyther-cutter/scyther-worker/internal/messaging"
 )
 
-// Variável para o teste substituir os.Exit.
 var exit = os.Exit
 
 func main() {
