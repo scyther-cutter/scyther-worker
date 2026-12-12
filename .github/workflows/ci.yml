@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  qualidade:
+  quality:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -20,17 +20,17 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: ffmpeg para os testes do adapter e da integração
+      - name: ffmpeg for adapter and integration tests
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
-      - name: gofmt e go vet
+      - name: gofmt and go vet
         run: make lint
 
       - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
         with:
           version: latest
 
-      - name: Testes (unitários, contrato e integração) com gate de 100%
+      - name: Tests (unit, contract and integration) with 100% gate
         run: make cover
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -39,13 +39,13 @@ jobs:
           name: coverage
           path: coverage.out
 
-      - name: Checa se o token do SonarCloud existe
+      - name: Check for SonarCloud token
         id: sonar
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           if [ -z "$SONAR_TOKEN" ]; then
-            echo "::warning::secret SONAR_TOKEN ausente: análise do SonarCloud pulada"
+            echo "::warning::SONAR_TOKEN secret missing: SonarCloud analysis skipped"
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
@@ -56,18 +56,18 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-  contratos:
+  contracts:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Checa se o token do scyther-docs existe
+      - name: Check for scyther-docs token
         id: token
         env:
           DOCS_TOKEN: ${{ secrets.DOCS_TOKEN }}
         run: |
           if [ -z "$DOCS_TOKEN" ]; then
-            echo "::warning::secret DOCS_TOKEN ausente: checagem dos contratos pulada"
+            echo "::warning::DOCS_TOKEN secret missing: contract check skipped"
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
@@ -83,9 +83,9 @@ jobs:
       - if: steps.token.outputs.present == 'true'
         run: make check-contracts DOCS=scyther-docs
 
-  imagem:
+  image:
     runs-on: ubuntu-latest
-    needs: [qualidade, contratos]
+    needs: [quality, contracts]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -98,7 +98,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Scan da imagem (Trivy)
+      - name: Image scan (Trivy)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: scyther-worker:${{ github.sha }}
@@ -107,29 +107,29 @@ jobs:
           exit-code: '1'
 
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: docker save "scyther-worker:${GITHUB_SHA}" | gzip > imagem.tar.gz
+        run: docker save "scyther-worker:${GITHUB_SHA}" | gzip > image.tar.gz
 
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: imagem
-          path: imagem.tar.gz
+          name: image
+          path: image.tar.gz
           retention-days: 1
 
   # Job separado: as credenciais da AWS nunca ficam no mesmo runner que o scanner de terceiros.
   # O Academy não permite criar role IAM, então não há OIDC; os secrets são os da sessão.
-  publicar:
+  publish:
     runs-on: ubuntu-latest
-    needs: imagem
+    needs: image
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     steps:
-      - name: Checa se há credenciais da AWS (sessão do Academy)
+      - name: Check for AWS credentials (Academy session)
         id: aws
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
         run: |
           if [ -z "$AWS_ACCESS_KEY_ID" ]; then
-            echo "::warning::credenciais da AWS ausentes: push no ECR pulado"
+            echo "::warning::AWS credentials missing: ECR push skipped"
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
@@ -138,7 +138,7 @@ jobs:
       - if: steps.aws.outputs.present == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: imagem
+          name: image
 
       - if: steps.aws.outputs.present == 'true'
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
@@ -153,11 +153,11 @@ jobs:
         uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2
 
       - if: steps.aws.outputs.present == 'true'
-        name: Push no ECR
+        name: Push to ECR
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
-          gunzip -c imagem.tar.gz | docker load
+          gunzip -c image.tar.gz | docker load
           for tag in "${GITHUB_SHA::12}" latest; do
             docker tag "scyther-worker:${GITHUB_SHA}" "$REGISTRY/scyther-worker:$tag"
             docker push "$REGISTRY/scyther-worker:$tag"
