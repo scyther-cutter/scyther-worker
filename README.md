@@ -109,8 +109,9 @@ Se o exporter não subir, o worker registra um aviso e processa normalmente.
 1. `qualidade`: `make lint`, golangci-lint, `make cover` (integração com Testcontainers e gate
    de 100%) e SonarCloud quando o secret `SONAR_TOKEN` existe.
 2. `contratos`: `make check-contracts` contra o `scyther-docs` (secret `DOCS_TOKEN`).
-3. `imagem`: build, scan do Trivy (falha com CVE alta ou crítica que tenha correção) e, na `main`,
-   push no ECR com a tag do commit e `latest`. O push precisa dos secrets `AWS_ACCESS_KEY_ID`,
+3. `imagem`: build e scan do Trivy (falha com CVE alta ou crítica que tenha correção).
+4. `publicar` (só na `main`): carrega a imagem já escaneada e faz push no ECR com a tag do commit
+   e `latest`. Fica num job à parte para as credenciais nunca dividirem o runner com o scanner. O push precisa dos secrets `AWS_ACCESS_KEY_ID`,
    `AWS_SECRET_ACCESS_KEY` e `AWS_SESSION_TOKEN` da sessão do Academy, que expiram a cada sessão.
 
 ## Go para quem vem de TypeScript
@@ -133,3 +134,5 @@ Os conceitos usados aqui, com o arquivo onde aparecem pela primeira vez:
 - **`defer`** agenda uma limpeza para quando a função retornar.
 - **Testes** ficam ao lado do código (`*_test.go`), no estilo "table-driven", e rodam com
   `go test`. `-race` detecta acesso concorrente sem proteção.
+
+Toda action de terceiros é fixada por SHA de commit, com a versão em comentário.

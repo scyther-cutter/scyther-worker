@@ -12,11 +12,11 @@ jobs:
   qualidade:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
 
@@ -26,14 +26,14 @@ jobs:
       - name: gofmt e go vet
         run: make lint
 
-      - uses: golangci/golangci-lint-action@v8
+      - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
         with:
           version: latest
 
       - name: Testes (unitários, contrato e integração) com gate de 100%
         run: make cover
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: coverage
@@ -52,14 +52,14 @@ jobs:
           fi
 
       - if: steps.sonar.outputs.present == 'true'
-        uses: SonarSource/sonarqube-scan-action@v5
+        uses: SonarSource/sonarqube-scan-action@2f77a1ec69fb1d595b06f35ab27e97605bdef703 # v5
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   contratos:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Checa se o token do scyther-docs existe
         id: token
@@ -74,7 +74,7 @@ jobs:
           fi
 
       - if: steps.token.outputs.present == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: scyther-cutter/scyther-docs
           token: ${{ secrets.DOCS_TOKEN }}
@@ -86,14 +86,11 @@ jobs:
   imagem:
     runs-on: ubuntu-latest
     needs: [qualidade, contratos]
-    permissions:
-      contents: read
-      security-events: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           load: true
@@ -102,16 +99,32 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Scan da imagem (Trivy)
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: scyther-worker:${{ github.sha }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
 
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker save "scyther-worker:${GITHUB_SHA}" | gzip > imagem.tar.gz
+
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: imagem
+          path: imagem.tar.gz
+          retention-days: 1
+
+  # Job separado: as credenciais da AWS nunca ficam no mesmo runner que o scanner de terceiros.
+  # O Academy não permite criar role IAM, então não há OIDC; os secrets são os da sessão.
+  publicar:
+    runs-on: ubuntu-latest
+    needs: imagem
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
       - name: Checa se há credenciais da AWS (sessão do Academy)
         id: aws
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
         run: |
@@ -123,7 +136,12 @@ jobs:
           fi
 
       - if: steps.aws.outputs.present == 'true'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: imagem
+
+      - if: steps.aws.outputs.present == 'true'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -132,13 +150,14 @@ jobs:
 
       - if: steps.aws.outputs.present == 'true'
         id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2
 
       - if: steps.aws.outputs.present == 'true'
         name: Push no ECR
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
+          gunzip -c imagem.tar.gz | docker load
           for tag in "${GITHUB_SHA::12}" latest; do
             docker tag "scyther-worker:${GITHUB_SHA}" "$REGISTRY/scyther-worker:$tag"
             docker push "$REGISTRY/scyther-worker:$tag"
