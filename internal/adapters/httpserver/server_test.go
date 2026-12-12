@@ -10,7 +10,8 @@ import (
 
 func TestHealthEndpoints(t *testing.T) {
 	ready := false
-	handler := httpserver.Handler(func() bool { return ready })
+	metrics := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	handler := httpserver.Handler(func() bool { return ready }, metrics)
 
 	get := func(path string) int {
 		rec := httptest.NewRecorder()
@@ -20,6 +21,9 @@ func TestHealthEndpoints(t *testing.T) {
 
 	if code := get("/healthz"); code != http.StatusOK {
 		t.Errorf("/healthz = %d, want 200", code)
+	}
+	if code := get("/metrics"); code != http.StatusTeapot {
+		t.Errorf("/metrics = %d, want o handler de métricas", code)
 	}
 	if code := get("/readyz"); code != http.StatusServiceUnavailable {
 		t.Errorf("/readyz sem consumir = %d, want 503", code)

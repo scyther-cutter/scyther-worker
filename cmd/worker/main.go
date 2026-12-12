@@ -25,6 +25,7 @@ import (
 	"github.com/scyther-cutter/scyther-worker/internal/config"
 	"github.com/scyther-cutter/scyther-worker/internal/domain"
 	"github.com/scyther-cutter/scyther-worker/internal/messaging"
+	"github.com/scyther-cutter/scyther-worker/internal/observability"
 )
 
 var exit = os.Exit
@@ -45,6 +46,10 @@ func run(parent context.Context, lookup func(string) (string, bool)) error {
 
 	ctx, stop := signal.NotifyContext(parent, syscall.SIGTERM, os.Interrupt)
 	defer stop()
+
+	shutdownTracing := observability.StartTracing(ctx, cfg.ServiceName, cfg.OTLPEndpoint, log)
+	defer func() { _ = shutdownTracing(context.WithoutCancel(ctx)) }()
+	metrics := observability.NewMetrics()
 
 	if err := os.MkdirAll(cfg.WorkDir, 0o700); err != nil {
 		return fmt.Errorf("criando WORK_DIR: %w", err)
@@ -80,6 +85,7 @@ func run(parent context.Context, lookup func(string) (string, bool)) error {
 		Queue:           cfg.AMQPQueue,
 		Concurrency:     cfg.Concurrency,
 		ShutdownTimeout: cfg.ShutdownTimeout,
+		Metrics:         metrics,
 	}, events, log)
 	if err != nil {
 		return err
@@ -104,7 +110,7 @@ func run(parent context.Context, lookup func(string) (string, bool)) error {
 	if err != nil {
 		return fmt.Errorf("abrindo HTTP_ADDR: %w", err)
 	}
-	srv := &http.Server{Handler: httpserver.Handler(consumer.Consuming), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: httpserver.Handler(consumer.Consuming, metrics.Handler()), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Shutdown(context.Background())
 

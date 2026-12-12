@@ -11,6 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/scyther-cutter/scyther-worker/internal/domain"
 	"github.com/scyther-cutter/scyther-worker/internal/messaging"
 	"github.com/scyther-cutter/scyther-worker/internal/ports"
@@ -101,21 +106,31 @@ func (uc *ProcessVideo) handleFailure(ctx context.Context, log *slog.Logger, cmd
 }
 
 func (uc *ProcessVideo) process(ctx context.Context, cmd domain.ProcessCommand, dir string) (domain.Result, error) {
-	src, info, err := uc.fetchSource(ctx, cmd, dir)
+	stepCtx, span := tracer.Start(ctx, "baixar e validar vídeo")
+	src, info, err := uc.fetchSource(stepCtx, cmd, dir)
+	endSpan(span, err)
 	if err != nil {
 		return domain.Result{}, err
 	}
 
-	frames, err := uc.extractFrames(ctx, cmd, src, dir, info)
+	stepCtx, span = tracer.Start(ctx, "extrair frames")
+	frames, err := uc.extractFrames(stepCtx, cmd, src, dir, info)
+	endSpan(span, err)
 	if err != nil {
 		return domain.Result{}, err
 	}
 
-	if err := uc.uploadThumbnail(ctx, cmd, src, filepath.Join(dir, "thumb.jpg"), info.Duration/10); err != nil {
+	stepCtx, span = tracer.Start(ctx, "gerar miniatura")
+	err = uc.uploadThumbnail(stepCtx, cmd, src, filepath.Join(dir, "thumb.jpg"), info.Duration/10)
+	endSpan(span, err)
+	if err != nil {
 		return domain.Result{}, err
 	}
 
-	zipSize, err := uploadZip(ctx, uc.deps.Storage, cmd.ZipKey(), frames)
+	stepCtx, span = tracer.Start(ctx, "enviar zip")
+	zipSize, err := uploadZip(stepCtx, uc.deps.Storage, cmd.ZipKey(), frames)
+	span.SetAttributes(attribute.Int("video.frame_count", len(frames)), attribute.Int64("video.zip_size_bytes", zipSize))
+	endSpan(span, err)
 	if err != nil {
 		return domain.Result{}, domain.NewProcessingError(domain.CodeStorage, err)
 	}
@@ -129,6 +144,16 @@ func (uc *ProcessVideo) process(ctx context.Context, cmd domain.ProcessCommand, 
 		ThumbnailKey: cmd.ThumbnailKey(),
 		Duration:     info.Duration,
 	}, nil
+}
+
+var tracer = otel.Tracer("github.com/scyther-cutter/scyther-worker/internal/app")
+
+func endSpan(span trace.Span, err error) {
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+	}
+	span.End()
 }
 
 func (uc *ProcessVideo) fetchSource(ctx context.Context, cmd domain.ProcessCommand, dir string) (string, domain.MediaInfo, error) {

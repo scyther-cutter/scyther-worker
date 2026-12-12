@@ -195,6 +195,13 @@ func publishCommand(t *testing.T, e *env, userID, videoID string) {
 	testutil.PublishCommand(t, e.conn, []byte(s), amqp091.Table{"traceparent": traceparent})
 }
 
+func traceID(traceparent string) string {
+	if parts := strings.Split(traceparent, "-"); len(parts) == 4 {
+		return parts[1]
+	}
+	return ""
+}
+
 func waitEvent(t *testing.T, e *env, videoID string) amqp091.Delivery {
 	t.Helper()
 	timeout := time.After(60 * time.Second)
@@ -205,8 +212,8 @@ func waitEvent(t *testing.T, e *env, videoID string) amqp091.Delivery {
 				continue
 			}
 			testutil.AssertMatchesSchema(t, d.Type+".v1", d.Body)
-			if d.Headers["traceparent"] != traceparent {
-				t.Errorf("traceparent não foi propagado: %v", d.Headers["traceparent"])
+			if got, _ := d.Headers["traceparent"].(string); traceID(got) != traceID(traceparent) {
+				t.Errorf("o evento deve continuar o trace do comando: %q", got)
 			}
 			return d
 		case <-timeout:

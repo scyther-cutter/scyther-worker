@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -27,6 +28,8 @@ type Config struct {
 	HTTPAddr        string
 	ShutdownTimeout time.Duration
 	LogLevel        string
+	ServiceName     string
+	OTLPEndpoint    string
 }
 
 func Load(lookup func(string) (string, bool), numCPU int) (Config, error) {
@@ -51,6 +54,8 @@ func Load(lookup func(string) (string, bool), numCPU int) (Config, error) {
 		HTTPAddr:        r.str("HTTP_ADDR", ":8080"),
 		ShutdownTimeout: r.duration("SHUTDOWN_TIMEOUT", 5*time.Minute),
 		LogLevel:        r.str("LOG_LEVEL", "info"),
+		ServiceName:     r.str("OTEL_SERVICE_NAME", "scyther-worker"),
+		OTLPEndpoint:    strings.TrimRight(r.str("OTEL_EXPORTER_OTLP_ENDPOINT", ""), "/"),
 	}
 	if cfg.Concurrency > 0 {
 		cfg.FFmpegThreads = max(1, numCPU/cfg.Concurrency)
