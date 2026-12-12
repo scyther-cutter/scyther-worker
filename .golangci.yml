@@ -1,0 +1,16 @@
+version: "2"
+
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        - os.RemoveAll
+        - (*net/http.Server).Shutdown
+  exclusions:
+    rules:
+      # Close em defer de arquivo lido, canal AMQP ou pipe: o erro não muda o resultado já obtido.
+      - linters: [errcheck]
+        text: "Error return value of `.*\\.Close` is not checked"
+      # Migrar para o transfermanager do SDK v2 fica fora do escopo da observabilidade.
+      - linters: [staticcheck]
+        text: "SA1019: .*feature/s3/manager"
