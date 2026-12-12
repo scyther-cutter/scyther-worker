@@ -16,7 +16,7 @@ clonado ao lado deste repositório.
 make test       # testes rápidos (segundos), sem Docker
 make test-all   # + integração com RabbitMQ, S3 (RustFS) e Redis em contêineres
 make cover      # todos os testes; falha se a cobertura não for 100%
-make lint       # gofmt + go vet
+make lint       # gofmt + go vet (o CI roda também o golangci-lint, ver .golangci.yml)
 make run        # docker compose: ambiente do scyther-chart + worker
 ```
 
@@ -26,7 +26,7 @@ parecer impossível de testar, a saída é rever o código: erro que nunca acont
 explícito ou some, e dependência difícil de provocar vira interface (ver `channelOpener` em
 `internal/adapters/amqp`).
 
-Com o compose de pé, o worker expõe `http://localhost:8081/healthz` e `/readyz`.
+Com o compose de pé, o worker expõe `http://localhost:8081/healthz`, `/readyz` e `/metrics`.
 
 ## Como o código está organizado
 
@@ -43,7 +43,8 @@ internal/
   adapters/
     amqp/                 ← Consumer (entrada) e Publisher (saída) do RabbitMQ
     s3/  redis/  ffmpeg/  ← implementações das portas
-    httpserver/           ← /healthz e /readyz
+    httpserver/           ← /healthz, /readyz e /metrics
+  observability/          ← trace OTLP e métricas Prometheus
   config/                 ← variáveis de ambiente
 test/integration/         ← ponta a ponta com contêineres reais
 contracts/                ← cópia dos JSON Schemas (make sync-contracts / check-contracts)
@@ -78,9 +79,40 @@ Quem decide o destino de cada mensagem é o consumer, a partir do `Outcome` do c
 | `SHUTDOWN_TIMEOUT` | `5m` | espera dos jobs no SIGTERM; alinhar com `terminationGracePeriodSeconds` |
 | `HTTP_ADDR` | `:8080` | |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | vazio | ex. `http://alloy:4318`; vazio = spans não exportados |
+| `OTEL_SERVICE_NAME` | `scyther-worker` | |
 
 No Kubernetes, o pod precisa de `securityContext.fsGroup: 65532` para o usuário `nonroot`
 conseguir escrever no `emptyDir` montado em `/work`.
+
+## Observabilidade
+
+**Trace.** O consumer continua o trace do header `traceparent` do comando (W3C) e abre um span
+`scyther-worker.process process`, com filhos para cada etapa: `baixar e validar vídeo`,
+`extrair frames`, `gerar miniatura` e `enviar zip`. Os eventos publicados levam o traceparent
+desse span, então API → worker → notification aparece como um trace só no Tempo. Sem
+`OTEL_EXPORTER_OTLP_ENDPOINT` nada é exportado e o traceparent recebido segue adiante intacto.
+Se o exporter não subir, o worker registra um aviso e processa normalmente.
+
+**Métricas** (`/metrics`):
+
+- `scyther_worker_jobs_total{outcome}`, com `outcome` em `completed`, `failed`, `retry`,
+  `exhausted`, `requeued`, `dead_letter` e `invalid`.
+- `scyther_worker_job_duration_seconds{outcome}` (histograma).
+- `scyther_worker_jobs_in_flight`: vídeos em processamento no pod.
+- Métricas do runtime Go e do processo.
+
+## CI
+
+`.github/workflows/ci.yml`, em todo PR e na `main`:
+
+1. `quality`: `make lint`, golangci-lint, `make cover` (integração com Testcontainers e gate
+   de 100%) e SonarCloud quando o secret `SONAR_TOKEN` existe.
+2. `contracts`: `make check-contracts` contra o `scyther-docs` (secret `DOCS_TOKEN`).
+3. `image`: build e scan do Trivy (falha com CVE alta ou crítica que tenha correção).
+4. `publish` (só na `main`): carrega a imagem já escaneada e faz push no ECR com a tag do commit
+   e `latest`. Fica num job à parte para as credenciais nunca dividirem o runner com o scanner. O push precisa dos secrets `AWS_ACCESS_KEY_ID`,
+   `AWS_SECRET_ACCESS_KEY` e `AWS_SESSION_TOKEN` da sessão do Academy, que expiram a cada sessão.
 
 ## Go para quem vem de TypeScript
 
@@ -102,3 +134,5 @@ Os conceitos usados aqui, com o arquivo onde aparecem pela primeira vez:
 - **`defer`** agenda uma limpeza para quando a função retornar.
 - **Testes** ficam ao lado do código (`*_test.go`), no estilo "table-driven", e rodam com
   `go test`. `-race` detecta acesso concorrente sem proteção.
+
+Toda action de terceiros é fixada por SHA de commit, com a versão em comentário.

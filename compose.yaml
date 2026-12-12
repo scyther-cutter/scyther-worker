@@ -17,6 +17,7 @@ services:
       S3_USE_PATH_STYLE: "true"
       WORKER_CONCURRENCY: "2"
       LOG_LEVEL: info
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
       - "${WORKER_HTTP_PORT:-8081}:8080"
     volumes:

@@ -60,8 +60,24 @@ func (h *fakeHandler) Execute(ctx context.Context, cmd domain.ProcessCommand) (a
 	return h.outcome, h.err
 }
 
+type fakeRecorder struct {
+	inFlight int
+	outcomes []string
+}
+
+func (r *fakeRecorder) JobStarted() { r.inFlight++ }
+func (r *fakeRecorder) JobFinished(outcome string, _ time.Duration) {
+	r.inFlight--
+	r.outcomes = append(r.outcomes, outcome)
+}
+
 func newTestConsumer(raw *fakeRaw) *Consumer {
+	return newTestConsumerWith(raw, &fakeRecorder{})
+}
+
+func newTestConsumerWith(raw *fakeRaw, rec *fakeRecorder) *Consumer {
 	return &Consumer{
+		metrics:   rec,
 		queue:     "scyther-worker.process",
 		publisher: raw,
 		events:    messaging.Factory{NewID: func() string { return "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a" }, Now: time.Now},
@@ -100,16 +116,17 @@ func TestHandleRoutesByOutcome(t *testing.T) {
 		err       error
 		wantAck   string
 		wantQueue string
+		wantLabel string
 	}{
-		{"concluído", 1, app.OutcomeCompleted, nil, "ack", ""},
-		{"falha definitiva", 1, app.OutcomeFailed, nil, "ack", ""},
-		{"retry após tentativa 1", 1, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.5s"},
-		{"retry após tentativa 2", 2, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.30s"},
-		{"esgotou", 3, app.OutcomeExhausted, nil, "ack", "scyther-worker.process.dlq"},
-		{"retry sem fila de espera", 3, app.OutcomeRetry, nil, "nack-dlq", ""},
-		{"falha ao publicar evento", 1, 0, app.ErrPublish, "nack-requeue", ""},
-		{"shutdown no meio", 1, 0, context.Canceled, "nack-requeue", ""},
-		{"erro inesperado", 1, 0, errors.New("bug"), "nack-dlq", ""},
+		{"concluído", 1, app.OutcomeCompleted, nil, "ack", "", "completed"},
+		{"falha definitiva", 1, app.OutcomeFailed, nil, "ack", "", "failed"},
+		{"retry após tentativa 1", 1, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.5s", "retry"},
+		{"retry após tentativa 2", 2, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.30s", "retry"},
+		{"esgotou", 3, app.OutcomeExhausted, nil, "ack", "scyther-worker.process.dlq", "exhausted"},
+		{"retry sem fila de espera", 3, app.OutcomeRetry, nil, "nack-dlq", "", "retry"},
+		{"falha ao publicar evento", 1, 0, app.ErrPublish, "nack-requeue", "", "requeued"},
+		{"shutdown no meio", 1, 0, context.Canceled, "nack-requeue", "", "requeued"},
+		{"erro inesperado", 1, 0, errors.New("bug"), "nack-dlq", "", "dead_letter"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -117,8 +134,12 @@ func TestHandleRoutesByOutcome(t *testing.T) {
 			raw := &fakeRaw{}
 			d, ack := delivery(t, commandBody(t, c.attempt))
 
-			newTestConsumer(raw).handle(context.Background(), h, d)
+			rec := &fakeRecorder{}
+			newTestConsumerWith(raw, rec).handle(context.Background(), h, d)
 
+			if rec.inFlight != 0 || len(rec.outcomes) != 1 || rec.outcomes[0] != c.wantLabel {
+				t.Errorf("métrica = %v (em curso %d), want [%s]", rec.outcomes, rec.inFlight, c.wantLabel)
+			}
 			if ack.result != c.wantAck {
 				t.Errorf("ack = %s, want %s", ack.result, c.wantAck)
 			}
@@ -174,9 +195,13 @@ func TestHandleRetryPublishFailureRequeues(t *testing.T) {
 func TestHandleInvalidMessageGoesToDLQ(t *testing.T) {
 	h := &fakeHandler{}
 	d, ack := delivery(t, []byte(`{"isto": "não é um comando"}`))
+	rec := &fakeRecorder{}
 
-	newTestConsumer(&fakeRaw{}).handle(context.Background(), h, d)
+	newTestConsumerWith(&fakeRaw{}, rec).handle(context.Background(), h, d)
 
+	if len(rec.outcomes) != 1 || rec.outcomes[0] != "invalid" {
+		t.Errorf("métrica = %v, want [invalid]", rec.outcomes)
+	}
 	if ack.result != "nack-dlq" {
 		t.Fatalf("mensagem inválida vai para a DLQ, veio %s", ack.result)
 	}
@@ -217,5 +242,13 @@ func TestRequeueAllNacksEverythingLeft(t *testing.T) {
 		if a.result != "nack-requeue" {
 			t.Errorf("mensagem %d: %s, want nack-requeue", i, a.result)
 		}
+	}
+}
+
+func TestHeaderCarrierListsKeys(t *testing.T) {
+	c := headerCarrier{"traceparent": "x", "tracestate": "y"}
+	keys := c.Keys()
+	if len(keys) != 2 {
+		t.Fatalf("keys = %v, want 2", keys)
 	}
 }

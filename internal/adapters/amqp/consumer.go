@@ -10,6 +10,11 @@ import (
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/scyther-cutter/scyther-worker/internal/app"
 	"github.com/scyther-cutter/scyther-worker/internal/domain"
@@ -28,10 +33,16 @@ var retrySuffixes = []string{".retry.5s", ".retry.30s"}
 
 const consumerTag = "scyther-worker"
 
+type JobRecorder interface {
+	JobStarted()
+	JobFinished(outcome string, elapsed time.Duration)
+}
+
 type ConsumerConfig struct {
 	Queue           string
 	Concurrency     int
 	ShutdownTimeout time.Duration
+	Metrics         JobRecorder
 }
 
 type Consumer struct {
@@ -41,6 +52,7 @@ type Consumer struct {
 	publisher       rawPublisher
 	events          messaging.Factory
 	log             *slog.Logger
+	metrics         JobRecorder
 	consuming       atomic.Bool
 }
 
@@ -53,6 +65,7 @@ func NewConsumer(conn channelOpener, cfg ConsumerConfig, publisher rawPublisher,
 		return nil, fmt.Errorf("configurando prefetch: %w", err)
 	}
 	return &Consumer{
+		metrics:         cfg.Metrics,
 		ch:              ch,
 		queue:           cfg.Queue,
 		shutdownTimeout: cfg.ShutdownTimeout,
@@ -127,35 +140,59 @@ func requeueAll(deliveries <-chan amqp.Delivery) {
 }
 
 func (c *Consumer) handle(ctx context.Context, handler Handler, d amqp.Delivery) {
+	outcome := "invalid"
+	if c.metrics != nil {
+		c.metrics.JobStarted()
+		started := time.Now()
+		defer func() { c.metrics.JobFinished(outcome, time.Since(started)) }()
+	}
+
+	ctx = propagation.TraceContext{}.Extract(ctx, headerCarrier(d.Headers))
+	ctx, span := otel.Tracer(tracerName).Start(ctx, c.queue+" process",
+		trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithAttributes(
+			attribute.String("messaging.system", "rabbitmq"),
+			attribute.String("messaging.destination.name", c.queue),
+			attribute.String("messaging.message.id", d.MessageId),
+		))
+	defer span.End()
+
 	cmd, err := messaging.DecodeCommand(d.Body)
 	if err != nil {
 		c.log.Error("mensagem inválida, enviando para a DLQ", "err", err, "messageId", d.MessageId)
+		span.SetStatus(codes.Error, "mensagem inválida")
 		_ = d.Nack(false, false)
 		return
 	}
-	log := c.log.With("videoId", cmd.VideoID, "messageId", cmd.MessageID, "attempt", cmd.Attempt)
+	span.SetAttributes(attribute.String("video.id", cmd.VideoID), attribute.Int("messaging.attempt", cmd.Attempt))
+	log := c.log.With("videoId", cmd.VideoID, "messageId", cmd.MessageID, "attempt", cmd.Attempt, "traceId", span.SpanContext().TraceID().String())
 
-	if tp, ok := d.Headers["traceparent"].(string); ok {
-		ctx = WithTraceparent(ctx, tp)
+	result, err := handler.Execute(ctx, cmd)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 	}
-
-	outcome, err := handler.Execute(ctx, cmd)
 	switch {
 	case shouldRequeue(err):
+		outcome = "requeued"
 		log.Warn("devolvendo mensagem para a fila", "err", err)
 		_ = d.Nack(false, true)
 
 	case err != nil:
+		outcome = "dead_letter"
 		log.Error("erro inesperado, enviando para a DLQ", "err", err)
 		_ = d.Nack(false, false)
 
-	case outcome == app.OutcomeRetry:
+	case result == app.OutcomeRetry:
+		outcome = result.String()
 		c.scheduleRetry(ctx, log, d, cmd)
 
-	case outcome == app.OutcomeExhausted:
+	case result == app.OutcomeExhausted:
+		outcome = result.String()
 		c.republish(ctx, log, d, c.queue+".dlq", publishing(ctx, messaging.TypeProcess, d.MessageId, cmd.VideoID, d.Body))
 
 	default:
+		outcome = result.String()
 		_ = d.Ack(false)
 	}
 }

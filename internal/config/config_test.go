@@ -37,6 +37,9 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	if cfg.MaxSizeBytes != 2<<30 || cfg.MaxDuration != 30*time.Minute {
 		t.Errorf("limites padrão errados: %d / %v", cfg.MaxSizeBytes, cfg.MaxDuration)
 	}
+	if cfg.ServiceName != "scyther-worker" || cfg.OTLPEndpoint != "" {
+		t.Errorf("tracing padrão errado: %q %q", cfg.ServiceName, cfg.OTLPEndpoint)
+	}
 	if cfg.WorkDir != "/work" || cfg.HTTPAddr != ":8080" || cfg.S3Region != "us-east-1" {
 		t.Errorf("padrões errados: %+v", cfg)
 	}
@@ -49,6 +52,7 @@ func TestLoadReadsOverrides(t *testing.T) {
 	m["MAX_DURATION"] = "10m"
 	m["S3_USE_PATH_STYLE"] = "true"
 	m["SHUTDOWN_TIMEOUT"] = "90s"
+	m["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://alloy:4318/"
 
 	cfg, err := config.Load(env(m), 8)
 	if err != nil {
@@ -57,6 +61,9 @@ func TestLoadReadsOverrides(t *testing.T) {
 	if cfg.Concurrency != 3 || cfg.MaxSizeBytes != 1000 || cfg.MaxDuration != 10*time.Minute ||
 		!cfg.S3UsePathStyle || cfg.ShutdownTimeout != 90*time.Second {
 		t.Errorf("overrides não aplicados: %+v", cfg)
+	}
+	if cfg.OTLPEndpoint != "http://alloy:4318" {
+		t.Errorf("endpoint OTLP sem a barra final, veio %q", cfg.OTLPEndpoint)
 	}
 }
 

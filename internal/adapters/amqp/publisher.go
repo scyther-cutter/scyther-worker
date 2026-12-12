@@ -11,6 +11,7 @@ import (
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/scyther-cutter/scyther-worker/internal/messaging"
 )
@@ -81,14 +82,35 @@ func publishing(ctx context.Context, typ, messageID, correlationID string, body 
 	}
 }
 
-type traceparentKey struct{}
+const tracerName = "github.com/scyther-cutter/scyther-worker"
 
-func WithTraceparent(ctx context.Context, tp string) context.Context {
-	return context.WithValue(ctx, traceparentKey{}, tp)
+type headerCarrier amqp.Table
+
+func (h headerCarrier) Get(key string) string {
+	v, _ := h[key].(string)
+	return v
 }
 
+func (h headerCarrier) Set(key, value string) { h[key] = value }
+
+func (h headerCarrier) Keys() []string {
+	keys := make([]string, 0, len(h))
+	for k := range h {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+func WithTraceparent(ctx context.Context, tp string) context.Context {
+	return propagation.TraceContext{}.Extract(ctx, headerCarrier{"traceparent": tp})
+}
+
+// Sem span válido (tracing desligado e mensagem sem traceparent) gera um, para a API e o
+// notification sempre receberem o header que o contrato promete.
 func Traceparent(ctx context.Context) string {
-	if tp, ok := ctx.Value(traceparentKey{}).(string); ok && tp != "" {
+	carrier := headerCarrier{}
+	propagation.TraceContext{}.Inject(ctx, carrier)
+	if tp := carrier.Get("traceparent"); tp != "" {
 		return tp
 	}
 	traceID := make([]byte, 16)
