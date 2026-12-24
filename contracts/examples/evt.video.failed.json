@@ -7,6 +7,7 @@
   "attempt": 1,
   "payload": {
     "videoId": "3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01",
+    "execution": 0,
     "userId": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
     "userEmail": "lucas@example.com",
     "originalFilename": "corrompido.mp4",

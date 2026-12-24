@@ -30,6 +30,7 @@ type Envelope struct {
 
 type processPayload struct {
 	VideoID          string  `json:"videoId"`
+	Execution        *int    `json:"execution,omitempty"`
 	UserID           string  `json:"userId"`
 	UserEmail        string  `json:"userEmail"`
 	SourceKey        string  `json:"sourceKey"`
@@ -39,12 +40,14 @@ type processPayload struct {
 }
 
 type startedPayload struct {
-	VideoID string `json:"videoId"`
-	UserID  string `json:"userId"`
+	VideoID   string `json:"videoId"`
+	Execution *int   `json:"execution,omitempty"`
+	UserID    string `json:"userId"`
 }
 
 type completedPayload struct {
 	VideoID          string  `json:"videoId"`
+	Execution        *int    `json:"execution,omitempty"`
 	UserID           string  `json:"userId"`
 	UserEmail        string  `json:"userEmail"`
 	OriginalFilename string  `json:"originalFilename"`
@@ -57,6 +60,7 @@ type completedPayload struct {
 
 type failedPayload struct {
 	VideoID          string `json:"videoId"`
+	Execution        *int   `json:"execution,omitempty"`
 	UserID           string `json:"userId"`
 	UserEmail        string `json:"userEmail"`
 	OriginalFilename string `json:"originalFilename"`
@@ -86,6 +90,7 @@ func DecodeCommand(body []byte) (domain.ProcessCommand, error) {
 	p := env.Payload
 	cmd := domain.ProcessCommand{
 		VideoID:          p.VideoID,
+		Execution:        p.Execution,
 		UserID:           p.UserID,
 		UserEmail:        p.UserEmail,
 		SourceKey:        p.SourceKey,
@@ -105,6 +110,8 @@ func DecodeCommand(body []byte) (domain.ProcessCommand, error) {
 		return cmd, fmt.Errorf("%w: attempt %d", ErrInvalidMessage, env.Attempt)
 	case p.VideoID == "" || p.UserID == "" || p.UserEmail == "" || p.SourceKey == "" || p.OriginalFilename == "":
 		return cmd, fmt.Errorf("%w: campo obrigatório ausente", ErrInvalidMessage)
+	case p.Execution != nil && *p.Execution < 0:
+		return cmd, fmt.Errorf("%w: execution %d", ErrInvalidMessage, *p.Execution)
 	case p.FPS < 0.1 || p.FPS > 5:
 		return cmd, fmt.Errorf("%w: fps %v", ErrInvalidMessage, p.FPS)
 	case !cmd.FrameFormat.Valid():
@@ -131,12 +138,13 @@ func (f Factory) envelope(typ string, cmd domain.ProcessCommand, payload any) En
 }
 
 func (f Factory) ProcessingStarted(cmd domain.ProcessCommand) Envelope {
-	return f.envelope(TypeProcessingStarted, cmd, startedPayload{VideoID: cmd.VideoID, UserID: cmd.UserID})
+	return f.envelope(TypeProcessingStarted, cmd, startedPayload{VideoID: cmd.VideoID, Execution: cmd.Execution, UserID: cmd.UserID})
 }
 
 func (f Factory) Completed(cmd domain.ProcessCommand, r domain.Result) Envelope {
 	return f.envelope(TypeCompleted, cmd, completedPayload{
 		VideoID:          cmd.VideoID,
+		Execution:        cmd.Execution,
 		UserID:           cmd.UserID,
 		UserEmail:        cmd.UserEmail,
 		OriginalFilename: cmd.OriginalFilename,
@@ -151,6 +159,7 @@ func (f Factory) Completed(cmd domain.ProcessCommand, r domain.Result) Envelope 
 func (f Factory) Failed(cmd domain.ProcessCommand, perr *domain.ProcessingError) Envelope {
 	return f.envelope(TypeFailed, cmd, failedPayload{
 		VideoID:          cmd.VideoID,
+		Execution:        cmd.Execution,
 		UserID:           cmd.UserID,
 		UserEmail:        cmd.UserEmail,
 		OriginalFilename: cmd.OriginalFilename,
@@ -164,6 +173,7 @@ func (f Factory) NextAttempt(cmd domain.ProcessCommand) Envelope {
 	next.Attempt++
 	return f.envelope(TypeProcess, next, processPayload{
 		VideoID:          cmd.VideoID,
+		Execution:        cmd.Execution,
 		UserID:           cmd.UserID,
 		UserEmail:        cmd.UserEmail,
 		SourceKey:        cmd.SourceKey,

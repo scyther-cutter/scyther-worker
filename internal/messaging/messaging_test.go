@@ -3,6 +3,7 @@ package messaging_test
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -33,8 +34,10 @@ func decodeExample(t *testing.T) domain.ProcessCommand {
 func TestDecodeCommandFromContractExample(t *testing.T) {
 	cmd := decodeExample(t)
 
+	execution := 0
 	want := domain.ProcessCommand{
 		VideoID:          "3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01",
+		Execution:        &execution,
 		UserID:           "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
 		UserEmail:        "lucas@example.com",
 		SourceKey:        "uploads/7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01/source",
@@ -44,7 +47,7 @@ func TestDecodeCommandFromContractExample(t *testing.T) {
 		Attempt:          1,
 		MessageID:        "c0a8012e-5f3b-4e2a-9d1c-6b7a8e9f0a1b",
 	}
-	if cmd != want {
+	if !reflect.DeepEqual(cmd, want) {
 		t.Fatalf("got %+v\nwant %+v", cmd, want)
 	}
 }
@@ -66,6 +69,7 @@ func TestDecodeCommandRejectsInvalid(t *testing.T) {
 		"fps fora do range": strings.Replace(example, `"fps": 1`, `"fps": 30`, 1),
 		"formato inválido":  strings.Replace(example, `"JPEG"`, `"GIF"`, 1),
 		"sem videoId":       strings.Replace(example, `"videoId": "3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01",`, ``, 1),
+		"execução negativa": strings.Replace(example, `"execution": 0`, `"execution": -1`, 1),
 		"attempt zero":      strings.Replace(example, `"attempt": 1`, `"attempt": 0`, 1),
 	}
 	for name, body := range cases {
@@ -118,6 +122,46 @@ func TestFailedFollowsContract(t *testing.T) {
 	}
 }
 
+func TestEventsRepeatTheExecutionOfTheCommand(t *testing.T) {
+	withExecution := decodeExample(t)
+	execution := 2
+	withExecution.Execution = &execution
+	withoutExecution := decodeExample(t)
+	withoutExecution.Execution = nil
+
+	cases := map[string]struct {
+		cmd  domain.ProcessCommand
+		want any
+	}{
+		"com execução": {withExecution, float64(2)},
+		"sem execução": {withoutExecution, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			envelopes := []messaging.Envelope{
+				factory().ProcessingStarted(c.cmd),
+				factory().Completed(c.cmd, domain.Result{
+					FrameCount: 1, ZipKey: c.cmd.ZipKey(), ZipSizeBytes: 1, ThumbnailKey: c.cmd.ThumbnailKey(), Duration: time.Second,
+				}),
+				factory().Failed(c.cmd, domain.NewProcessingError(domain.CodeFFmpeg, nil)),
+				factory().NextAttempt(c.cmd),
+			}
+			for _, env := range envelopes {
+				testutil.AssertMatchesSchema(t, env.Type+".v1", env.JSON())
+				var message struct {
+					Payload map[string]any `json:"payload"`
+				}
+				if err := json.Unmarshal(env.JSON(), &message); err != nil {
+					t.Fatal(err)
+				}
+				if got := message.Payload["execution"]; got != c.want {
+					t.Errorf("%s: execution = %v, want %v", env.Type, got, c.want)
+				}
+			}
+		})
+	}
+}
+
 func TestProgressFollowsContract(t *testing.T) {
 	b := messaging.Progress("3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01", 68, fixedNow)
 	testutil.AssertMatchesSchema(t, "progress.v1", b)
@@ -138,7 +182,7 @@ func TestNextAttemptIncrementsAttemptWithNewMessageID(t *testing.T) {
 		t.Fatalf("attempt = %d, messageId = %s; want 2 e um id novo", next.Attempt, next.MessageID)
 	}
 	next.Attempt, next.MessageID = cmd.Attempt, cmd.MessageID
-	if next != cmd {
+	if !reflect.DeepEqual(next, cmd) {
 		t.Fatalf("o resto do comando deve ser preservado:\n%+v\n%+v", next, cmd)
 	}
 }

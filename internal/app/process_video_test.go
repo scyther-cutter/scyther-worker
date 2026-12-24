@@ -280,6 +280,30 @@ func TestProcessVideoHappyPath(t *testing.T) {
 	}
 }
 
+func TestProcessVideoOfPreviousExecutionKeepsTheZipOfTheCurrentOne(t *testing.T) {
+	h := newHarness(t)
+	current, previous := command(1), command(1)
+	currentExecution, previousExecution := 1, 0
+	current.Execution, previous.Execution = &currentExecution, &previousExecution
+
+	if _, err := h.run(t, current); err != nil {
+		t.Fatal(err)
+	}
+	h.extractor.frames = 5
+	if _, err := h.run(t, previous); err != nil {
+		t.Fatal(err)
+	}
+
+	zipBytes := h.storage.objects[current.ZipKey()]
+	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+	if err != nil {
+		t.Fatalf("zip inválido: %v", err)
+	}
+	if len(zr.File) != 3 {
+		t.Fatalf("zip da execução atual com %d arquivos, want 3", len(zr.File))
+	}
+}
+
 func TestProcessVideoNonRetryableFailures(t *testing.T) {
 	cases := []struct {
 		name  string

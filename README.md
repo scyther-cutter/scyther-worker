@@ -60,6 +60,10 @@ Quem decide o destino de cada mensagem é o consumer, a partir do `Outcome` do c
 | falha ao publicar, shutdown | nack com requeue (reprocessar é seguro: chaves determinísticas) |
 | mensagem inválida, bug | nack sem requeue → DLQ |
 
+O zip e a miniatura vão para `outputs/{userId}/{videoId}/{execution}/`. O `execution` vem do pedido e
+é repetido em todos os `evt.video.*`, para a API reconhecer o resultado de uma execução anterior.
+Um pedido sem o campo grava em `outputs/{userId}/{videoId}/`, e os eventos dele também vão sem o campo.
+
 ## Configuração
 
 | Variável | Padrão | |

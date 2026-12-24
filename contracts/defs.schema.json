@@ -4,6 +4,11 @@
   "title": "Definições compartilhadas",
   "$defs": {
     "videoId": { "type": "string", "format": "uuid" },
+    "execution": {
+      "description": "Execução do vídeo a que a mensagem pertence: 0 no primeiro processamento, mais 1 a cada reprocessamento. O worker repete nos eventos o valor do pedido. Ausente só em mensagens anteriores à criação do campo.",
+      "type": "integer",
+      "minimum": 0
+    },
     "userId": { "type": "string", "format": "uuid" },
     "userEmail": {
       "description": "Snapshot do e-mail no momento do pedido, para o notifier não precisar consultar a API (ADR 0002).",
@@ -29,11 +34,11 @@
     },
     "zipKey": {
       "type": "string",
-      "pattern": "^outputs/[0-9a-f-]{36}/[0-9a-f-]{36}/frames\\.zip$"
+      "pattern": "^outputs/[0-9a-f-]{36}/[0-9a-f-]{36}/([0-9]+/)?frames\\.zip$"
     },
     "thumbnailKey": {
       "type": "string",
-      "pattern": "^outputs/[0-9a-f-]{36}/[0-9a-f-]{36}/thumb\\.jpg$"
+      "pattern": "^outputs/[0-9a-f-]{36}/[0-9a-f-]{36}/([0-9]+/)?thumb\\.jpg$"
     },
     "errorCode": {
       "description": "Ver a tabela de códigos de erro no README dos contratos.",
