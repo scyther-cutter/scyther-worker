@@ -12,6 +12,7 @@
       "required": ["videoId", "userId"],
       "properties": {
         "videoId": { "$ref": "defs.schema.json#/$defs/videoId" },
+        "execution": { "$ref": "defs.schema.json#/$defs/execution" },
         "userId": { "$ref": "defs.schema.json#/$defs/userId" }
       },
       "additionalProperties": false

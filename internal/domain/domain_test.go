@@ -21,11 +21,27 @@ func sampleCommand() domain.ProcessCommand {
 	}
 }
 
-func TestOutputKeysAreDeterministic(t *testing.T) {
+func TestOutputKeysWithoutExecution(t *testing.T) {
 	cmd := sampleCommand()
 
 	wantZip := "outputs/7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01/frames.zip"
 	wantThumb := "outputs/7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01/thumb.jpg"
+
+	if got := cmd.ZipKey(); got != wantZip {
+		t.Errorf("ZipKey() = %q, want %q", got, wantZip)
+	}
+	if got := cmd.ThumbnailKey(); got != wantThumb {
+		t.Errorf("ThumbnailKey() = %q, want %q", got, wantThumb)
+	}
+}
+
+func TestOutputKeysAreSeparatePerExecution(t *testing.T) {
+	cmd := sampleCommand()
+	execution := 2
+	cmd.Execution = &execution
+
+	wantZip := "outputs/7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01/2/frames.zip"
+	wantThumb := "outputs/7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d/3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01/2/thumb.jpg"
 
 	if got := cmd.ZipKey(); got != wantZip {
 		t.Errorf("ZipKey() = %q, want %q", got, wantZip)

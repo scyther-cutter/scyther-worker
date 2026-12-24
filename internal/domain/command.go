@@ -25,6 +25,7 @@ func (f FrameFormat) Extension() string {
 
 type ProcessCommand struct {
 	VideoID          string
+	Execution        *int
 	UserID           string
 	UserEmail        string
 	SourceKey        string
@@ -36,11 +37,19 @@ type ProcessCommand struct {
 }
 
 func (c ProcessCommand) ZipKey() string {
-	return fmt.Sprintf("outputs/%s/%s/frames.zip", c.UserID, c.VideoID)
+	return c.outputFolder() + "/frames.zip"
 }
 
 func (c ProcessCommand) ThumbnailKey() string {
-	return fmt.Sprintf("outputs/%s/%s/thumb.jpg", c.UserID, c.VideoID)
+	return c.outputFolder() + "/thumb.jpg"
+}
+
+func (c ProcessCommand) outputFolder() string {
+	folder := fmt.Sprintf("outputs/%s/%s", c.UserID, c.VideoID)
+	if c.Execution == nil {
+		return folder
+	}
+	return fmt.Sprintf("%s/%d", folder, *c.Execution)
 }
 
 type MediaInfo struct {

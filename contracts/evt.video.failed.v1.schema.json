@@ -12,6 +12,7 @@
       "required": ["videoId", "userId", "userEmail", "originalFilename", "errorCode", "errorMessage"],
       "properties": {
         "videoId": { "$ref": "defs.schema.json#/$defs/videoId" },
+        "execution": { "$ref": "defs.schema.json#/$defs/execution" },
         "userId": { "$ref": "defs.schema.json#/$defs/userId" },
         "userEmail": { "$ref": "defs.schema.json#/$defs/userEmail" },
         "originalFilename": { "$ref": "defs.schema.json#/$defs/originalFilename" },
