@@ -116,8 +116,8 @@ jobs:
           path: image.tar.gz
           retention-days: 1
 
-  # Job separado: as credenciais da AWS nunca ficam no mesmo runner que o scanner de terceiros.
-  # O Academy não permite criar role IAM, então não há OIDC; os secrets são os da sessão.
+  # Separate job: the AWS credentials never share a runner with the third-party scanner.
+  # The Academy does not allow creating IAM roles, so there is no OIDC; the secrets are the session ones.
   publish:
     runs-on: ubuntu-latest
     needs: image

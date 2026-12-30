@@ -68,10 +68,10 @@ func TestFrameFormatExtension(t *testing.T) {
 
 func TestFrameFormatValid(t *testing.T) {
 	if !domain.FramePNG.Valid() || !domain.FrameJPEG.Valid() {
-		t.Fatal("PNG e JPEG devem ser válidos")
+		t.Fatal("PNG and JPEG must be valid")
 	}
 	if domain.FrameFormat("GIF").Valid() {
-		t.Fatal("GIF não deve ser válido")
+		t.Fatal("GIF must not be valid")
 	}
 }
 
@@ -79,7 +79,7 @@ func TestLimitsCheckSize(t *testing.T) {
 	limits := domain.Limits{MaxSizeBytes: 100}
 
 	if err := limits.CheckSize(100); err != nil {
-		t.Fatalf("tamanho no limite deve passar, veio %v", err)
+		t.Fatalf("a size at the limit must pass, got %v", err)
 	}
 
 	err := limits.CheckSize(101)
@@ -90,7 +90,7 @@ func TestLimitsCheckDuration(t *testing.T) {
 	limits := domain.Limits{MaxDuration: 30 * time.Minute}
 
 	if err := limits.CheckDuration(30 * time.Minute); err != nil {
-		t.Fatalf("duração no limite deve passar, veio %v", err)
+		t.Fatalf("a duration at the limit must pass, got %v", err)
 	}
 
 	assertCode(t, limits.CheckDuration(30*time.Minute+time.Second), domain.CodeTooLong)
@@ -121,22 +121,22 @@ func TestRetryableCodes(t *testing.T) {
 			t.Errorf("%s.Retryable() = %v, want %v", code, err.Retryable(), want)
 		}
 		if err.UserMessage() == "" {
-			t.Errorf("%s precisa de mensagem amigável", code)
+			t.Errorf("%s needs a friendly message", code)
 		}
 	}
 }
 
 func TestProcessingErrorWrapsCause(t *testing.T) {
-	cause := errors.New("timeout no S3")
+	cause := errors.New("S3 timeout")
 	err := domain.NewProcessingError(domain.CodeStorage, cause)
 
 	if !errors.Is(err, cause) {
-		t.Fatal("ProcessingError deve embrulhar a causa original")
+		t.Fatal("ProcessingError must wrap the original cause")
 	}
 
 	var pe *domain.ProcessingError
 	if !errors.As(error(err), &pe) || pe.Code != domain.CodeStorage {
-		t.Fatal("errors.As deve encontrar o ProcessingError")
+		t.Fatal("errors.As must find the ProcessingError")
 	}
 }
 
@@ -160,7 +160,7 @@ func TestProgressPercent(t *testing.T) {
 	}
 
 	if got := domain.ProgressPercent(time.Second, 0); got != 0 {
-		t.Errorf("duração total zero deve dar 0, veio %d", got)
+		t.Errorf("a zero total duration must give 0, got %d", got)
 	}
 }
 
@@ -168,18 +168,18 @@ func assertCode(t *testing.T, err error, want domain.ErrorCode) {
 	t.Helper()
 	var pe *domain.ProcessingError
 	if !errors.As(err, &pe) {
-		t.Fatalf("esperava ProcessingError %s, veio %v", want, err)
+		t.Fatalf("expected ProcessingError %s, got %v", want, err)
 	}
 	if pe.Code != want {
-		t.Fatalf("código = %s, want %s", pe.Code, want)
+		t.Fatalf("code = %s, want %s", pe.Code, want)
 	}
 }
 
 func TestProcessingErrorMessage(t *testing.T) {
 	if got := domain.NewProcessingError(domain.CodeTooLong, nil).Error(); got != "TOO_LONG" {
-		t.Errorf("sem causa = %q, want TOO_LONG", got)
+		t.Errorf("without cause = %q, want TOO_LONG", got)
 	}
 	if got := domain.NewProcessingError(domain.CodeStorage, errors.New("timeout")).Error(); got != "STORAGE_ERROR: timeout" {
-		t.Errorf("com causa = %q", got)
+		t.Errorf("with cause = %q", got)
 	}
 }

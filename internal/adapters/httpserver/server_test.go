@@ -23,13 +23,13 @@ func TestHealthEndpoints(t *testing.T) {
 		t.Errorf("/healthz = %d, want 200", code)
 	}
 	if code := get("/metrics"); code != http.StatusTeapot {
-		t.Errorf("/metrics = %d, want o handler de métricas", code)
+		t.Errorf("/metrics = %d, want the metrics handler", code)
 	}
 	if code := get("/readyz"); code != http.StatusServiceUnavailable {
-		t.Errorf("/readyz sem consumir = %d, want 503", code)
+		t.Errorf("/readyz while not consuming = %d, want 503", code)
 	}
 	ready = true
 	if code := get("/readyz"); code != http.StatusOK {
-		t.Errorf("/readyz consumindo = %d, want 200", code)
+		t.Errorf("/readyz while consuming = %d, want 200", code)
 	}
 }

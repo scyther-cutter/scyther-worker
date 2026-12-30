@@ -41,10 +41,10 @@ type Publisher struct {
 func NewPublisher(conn channelOpener, exchange string) (*Publisher, error) {
 	ch, err := conn.Channel()
 	if err != nil {
-		return nil, fmt.Errorf("abrindo canal de publish: %w", err)
+		return nil, fmt.Errorf("opening the publish channel: %w", err)
 	}
 	if err := ch.Confirm(false); err != nil {
-		return nil, fmt.Errorf("ativando publisher confirms: %w", err)
+		return nil, fmt.Errorf("enabling publisher confirms: %w", err)
 	}
 	return &Publisher{ch: ch, exchange: exchange}, nil
 }
@@ -58,11 +58,11 @@ func (p *Publisher) PublishRaw(ctx context.Context, exchange, key string, msg am
 	confirm, err := p.ch.PublishWithDeferredConfirmWithContext(ctx, exchange, key, false, false, msg)
 	p.mu.Unlock()
 	if err != nil {
-		return fmt.Errorf("publicando %s: %w", key, err)
+		return fmt.Errorf("publishing %s: %w", key, err)
 	}
 
 	if !confirm.Wait() {
-		return errors.New("broker não confirmou a mensagem " + key)
+		return errors.New("broker did not confirm the message " + key)
 	}
 	return nil
 }
@@ -105,8 +105,8 @@ func WithTraceparent(ctx context.Context, tp string) context.Context {
 	return propagation.TraceContext{}.Extract(ctx, headerCarrier{"traceparent": tp})
 }
 
-// Sem span válido (tracing desligado e mensagem sem traceparent) gera um, para a API e o
-// notification sempre receberem o header que o contrato promete.
+// Without a valid span (tracing off and no incoming traceparent) it generates one, so the API and
+// notification always get the header the contract promises.
 func Traceparent(ctx context.Context) string {
 	carrier := headerCarrier{}
 	propagation.TraceContext{}.Inject(ctx, carrier)

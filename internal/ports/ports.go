@@ -10,9 +10,9 @@ import (
 	"github.com/scyther-cutter/scyther-worker/internal/messaging"
 )
 
-var ErrNotFound = errors.New("objeto não encontrado")
+var ErrNotFound = errors.New("object not found")
 
-var ErrInvalidMedia = errors.New("arquivo não é um vídeo")
+var ErrInvalidMedia = errors.New("file is not a video")
 
 type Storage interface {
 	Head(ctx context.Context, key string) (sizeBytes int64, err error)

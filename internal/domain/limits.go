@@ -16,17 +16,17 @@ type Limits struct {
 func (l Limits) CheckSize(sizeBytes int64) error {
 	if sizeBytes > l.MaxSizeBytes {
 		return NewProcessingError(CodeTooLarge,
-			fmt.Errorf("%d bytes, máximo %d", sizeBytes, l.MaxSizeBytes))
+			fmt.Errorf("%d bytes, maximum %d", sizeBytes, l.MaxSizeBytes))
 	}
 	return nil
 }
 
 func (l Limits) CheckDuration(d time.Duration) error {
 	if d <= 0 {
-		return NewProcessingError(CodeInvalidMedia, errors.New("duração não positiva"))
+		return NewProcessingError(CodeInvalidMedia, errors.New("non-positive duration"))
 	}
 	if d > l.MaxDuration {
-		return NewProcessingError(CodeTooLong, fmt.Errorf("%s, máximo %s", d, l.MaxDuration))
+		return NewProcessingError(CodeTooLong, fmt.Errorf("%s, maximum %s", d, l.MaxDuration))
 	}
 	return nil
 }
@@ -35,7 +35,7 @@ func IsLastAttempt(attempt int) bool {
 	return attempt >= MaxAttempts
 }
 
-// Limitado a 99: o 100 só sai depois do upload do zip.
+// Capped at 99: 100 is only sent after the zip upload.
 func ProgressPercent(outTime, total time.Duration) int {
 	if total <= 0 || outTime <= 0 {
 		return 0

@@ -55,15 +55,15 @@ func TestReportPublishesAndStoresLastValue(t *testing.T) {
 		got = append(got, percentOf(t, msg.Payload))
 	}
 	if got[0] != 10 || got[1] != 30 || got[2] != 100 {
-		t.Fatalf("publicados %v, want [10 30 100]", got)
+		t.Fatalf("published %v, want [10 30 100]", got)
 	}
 
 	last, err := client.Get(ctx, "video:"+videoID+":progress").Result()
 	if err != nil || percentOf(t, last) != 100 {
-		t.Fatalf("último valor = %q (%v), want percent 100", last, err)
+		t.Fatalf("last value = %q (%v), want percent 100", last, err)
 	}
 	if ttl := client.TTL(ctx, "video:"+videoID+":progress").Val(); ttl <= 0 || ttl > time.Hour {
-		t.Fatalf("TTL = %v, want entre 0 e 1h", ttl)
+		t.Fatalf("TTL = %v, want between 0 and 1h", ttl)
 	}
 }
 

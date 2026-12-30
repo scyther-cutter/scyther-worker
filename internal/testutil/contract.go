@@ -19,7 +19,7 @@ func ReadExample(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(contractsDir(), "examples", name))
 	if err != nil {
-		t.Fatalf("lendo exemplo %s: %v", name, err)
+		t.Fatalf("reading example %s: %v", name, err)
 	}
 	return b
 }
@@ -30,13 +30,13 @@ func AssertMatchesSchema(t *testing.T, schema string, doc []byte) {
 	c.AssertFormat()
 	sch, err := c.Compile(filepath.Join(contractsDir(), schema+".schema.json"))
 	if err != nil {
-		t.Fatalf("compilando schema %s: %v", schema, err)
+		t.Fatalf("compiling schema %s: %v", schema, err)
 	}
 	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(doc))
 	if err != nil {
-		t.Fatalf("JSON inválido: %v", err)
+		t.Fatalf("invalid JSON: %v", err)
 	}
 	if err := sch.Validate(inst); err != nil {
-		t.Fatalf("mensagem não segue o schema %s:\n%v\n%s", schema, err, doc)
+		t.Fatalf("message does not follow schema %s:\n%v\n%s", schema, err, doc)
 	}
 }

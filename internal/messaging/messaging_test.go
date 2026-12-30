@@ -56,27 +56,27 @@ func TestDecodeCommandIgnoresUnknownFields(t *testing.T) {
 	body := strings.Replace(string(testutil.ReadExample(t, "cmd.video.process.json")),
 		`"fps": 1,`, `"fps": 1, "campoNovo": true,`, 1)
 	if _, err := messaging.DecodeCommand([]byte(body)); err != nil {
-		t.Fatalf("campo desconhecido deve ser ignorado, veio %v", err)
+		t.Fatalf("an unknown field must be ignored, got %v", err)
 	}
 }
 
 func TestDecodeCommandRejectsInvalid(t *testing.T) {
 	example := string(testutil.ReadExample(t, "cmd.video.process.json"))
 	cases := map[string]string{
-		"JSON quebrado":     `{"messageId":`,
-		"tipo errado":       strings.Replace(example, `"type": "cmd.video.process"`, `"type": "evt.video.failed"`, 1),
-		"versão errada":     strings.Replace(example, `"version": 1`, `"version": 2`, 1),
-		"fps fora do range": strings.Replace(example, `"fps": 1`, `"fps": 30`, 1),
-		"formato inválido":  strings.Replace(example, `"JPEG"`, `"GIF"`, 1),
-		"sem videoId":       strings.Replace(example, `"videoId": "3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01",`, ``, 1),
-		"execução negativa": strings.Replace(example, `"execution": 0`, `"execution": -1`, 1),
-		"attempt zero":      strings.Replace(example, `"attempt": 1`, `"attempt": 0`, 1),
+		"JSON quebrado":      `{"messageId":`,
+		"wrong type":         strings.Replace(example, `"type": "cmd.video.process"`, `"type": "evt.video.failed"`, 1),
+		"wrong version":      strings.Replace(example, `"version": 1`, `"version": 2`, 1),
+		"fps out of range":   strings.Replace(example, `"fps": 1`, `"fps": 30`, 1),
+		"invalid format":     strings.Replace(example, `"JPEG"`, `"GIF"`, 1),
+		"no videoId":         strings.Replace(example, `"videoId": "3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01",`, ``, 1),
+		"negative execution": strings.Replace(example, `"execution": 0`, `"execution": -1`, 1),
+		"attempt zero":       strings.Replace(example, `"attempt": 1`, `"attempt": 0`, 1),
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			_, err := messaging.DecodeCommand([]byte(body))
 			if !errors.Is(err, messaging.ErrInvalidMessage) {
-				t.Fatalf("esperava ErrInvalidMessage, veio %v", err)
+				t.Fatalf("expected ErrInvalidMessage, got %v", err)
 			}
 		})
 	}
@@ -103,10 +103,10 @@ func TestCompletedFollowsContract(t *testing.T) {
 	b := mustJSON(t, env)
 	testutil.AssertMatchesSchema(t, "evt.video.completed.v1", b)
 	if !strings.Contains(string(b), `"durationSeconds":312.4`) {
-		t.Fatalf("durationSeconds deve ir em segundos: %s", b)
+		t.Fatalf("durationSeconds must be in seconds: %s", b)
 	}
 	if env.CorrelationID != cmd.VideoID || env.Attempt != cmd.Attempt {
-		t.Fatalf("correlationId e attempt devem vir do comando: %+v", env)
+		t.Fatalf("correlationId and attempt must come from the command: %+v", env)
 	}
 }
 
@@ -118,7 +118,7 @@ func TestFailedFollowsContract(t *testing.T) {
 	b := mustJSON(t, env)
 	testutil.AssertMatchesSchema(t, "evt.video.failed.v1", b)
 	if !strings.Contains(string(b), `"errorMessage":"O vídeo original não está mais disponível."`) {
-		t.Fatalf("errorMessage deve ser a mensagem amigável: %s", b)
+		t.Fatalf("errorMessage must be the friendly message: %s", b)
 	}
 }
 
@@ -133,8 +133,8 @@ func TestEventsRepeatTheExecutionOfTheCommand(t *testing.T) {
 		cmd  domain.ProcessCommand
 		want any
 	}{
-		"com execução": {withExecution, float64(2)},
-		"sem execução": {withoutExecution, nil},
+		"with execution":    {withExecution, float64(2)},
+		"without execution": {withoutExecution, nil},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -179,18 +179,18 @@ func TestNextAttemptIncrementsAttemptWithNewMessageID(t *testing.T) {
 		t.Fatalf("DecodeCommand: %v", err)
 	}
 	if next.Attempt != 2 || next.MessageID != "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b" {
-		t.Fatalf("attempt = %d, messageId = %s; want 2 e um id novo", next.Attempt, next.MessageID)
+		t.Fatalf("attempt = %d, messageId = %s; want 2 and a new id", next.Attempt, next.MessageID)
 	}
 	next.Attempt, next.MessageID = cmd.Attempt, cmd.MessageID
 	if !reflect.DeepEqual(next, cmd) {
-		t.Fatalf("o resto do comando deve ser preservado:\n%+v\n%+v", next, cmd)
+		t.Fatalf("the rest of the command must be preserved:\n%+v\n%+v", next, cmd)
 	}
 }
 
 func TestEnvelopeJSONPanicsOnUnserializablePayload(t *testing.T) {
 	defer func() {
 		if recover() == nil {
-			t.Fatal("esperava panic com payload que não vira JSON")
+			t.Fatal("expected a panic with a payload that cannot become JSON")
 		}
 	}()
 	messaging.Envelope{Payload: make(chan int)}.JSON()

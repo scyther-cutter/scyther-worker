@@ -118,15 +118,15 @@ func TestHandleRoutesByOutcome(t *testing.T) {
 		wantQueue string
 		wantLabel string
 	}{
-		{"concluído", 1, app.OutcomeCompleted, nil, "ack", "", "completed"},
-		{"falha definitiva", 1, app.OutcomeFailed, nil, "ack", "", "failed"},
-		{"retry após tentativa 1", 1, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.5s", "retry"},
-		{"retry após tentativa 2", 2, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.30s", "retry"},
-		{"esgotou", 3, app.OutcomeExhausted, nil, "ack", "scyther-worker.process.dlq", "exhausted"},
-		{"retry sem fila de espera", 3, app.OutcomeRetry, nil, "nack-dlq", "", "retry"},
-		{"falha ao publicar evento", 1, 0, app.ErrPublish, "nack-requeue", "", "requeued"},
-		{"shutdown no meio", 1, 0, context.Canceled, "nack-requeue", "", "requeued"},
-		{"erro inesperado", 1, 0, errors.New("bug"), "nack-dlq", "", "dead_letter"},
+		{"completed", 1, app.OutcomeCompleted, nil, "ack", "", "completed"},
+		{"permanent failure", 1, app.OutcomeFailed, nil, "ack", "", "failed"},
+		{"retry after attempt 1", 1, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.5s", "retry"},
+		{"retry after attempt 2", 2, app.OutcomeRetry, nil, "ack", "scyther-worker.process.retry.30s", "retry"},
+		{"exhausted", 3, app.OutcomeExhausted, nil, "ack", "scyther-worker.process.dlq", "exhausted"},
+		{"retry without a wait queue", 3, app.OutcomeRetry, nil, "nack-dlq", "", "retry"},
+		{"event publish fails", 1, 0, app.ErrPublish, "nack-requeue", "", "requeued"},
+		{"shutdown midway", 1, 0, context.Canceled, "nack-requeue", "", "requeued"},
+		{"unexpected error", 1, 0, errors.New("bug"), "nack-dlq", "", "dead_letter"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -138,26 +138,26 @@ func TestHandleRoutesByOutcome(t *testing.T) {
 			newTestConsumerWith(raw, rec).handle(context.Background(), h, d)
 
 			if rec.inFlight != 0 || len(rec.outcomes) != 1 || rec.outcomes[0] != c.wantLabel {
-				t.Errorf("métrica = %v (em curso %d), want [%s]", rec.outcomes, rec.inFlight, c.wantLabel)
+				t.Errorf("metric = %v (in flight %d), want [%s]", rec.outcomes, rec.inFlight, c.wantLabel)
 			}
 			if ack.result != c.wantAck {
 				t.Errorf("ack = %s, want %s", ack.result, c.wantAck)
 			}
 			if c.wantQueue == "" {
 				if len(raw.published) != 0 {
-					t.Errorf("não devia republicar, publicou %+v", raw.published)
+					t.Errorf("should not republish, published %+v", raw.published)
 				}
 				return
 			}
 			if len(raw.published) != 1 {
-				t.Fatalf("esperava 1 republicação, veio %d", len(raw.published))
+				t.Fatalf("expected 1 republish, got %d", len(raw.published))
 			}
 			p := raw.published[0]
 			if p.exchange != "" || p.key != c.wantQueue {
-				t.Errorf("republicou em %q/%q, want exchange padrão e %s", p.exchange, p.key, c.wantQueue)
+				t.Errorf("republished to %q/%q, want the default exchange and %s", p.exchange, p.key, c.wantQueue)
 			}
 			if p.msg.DeliveryMode != amqp.Persistent || p.msg.Headers["traceparent"] == nil {
-				t.Errorf("republicação deve ser persistente e manter o traceparent: %+v", p.msg)
+				t.Errorf("the republish must be persistent and keep the traceparent: %+v", p.msg)
 			}
 		})
 	}
@@ -173,40 +173,40 @@ func TestHandleRetryIncrementsAttempt(t *testing.T) {
 	testutil.AssertMatchesSchema(t, "cmd.video.process.v1", raw.published[0].msg.Body)
 	cmd, err := messaging.DecodeCommand(raw.published[0].msg.Body)
 	if err != nil || cmd.Attempt != 2 {
-		t.Fatalf("a nova tentativa deve ter attempt 2, veio %d (%v)", cmd.Attempt, err)
+		t.Fatalf("the new attempt must have attempt 2, got %d (%v)", cmd.Attempt, err)
 	}
 	if raw.published[0].msg.MessageId != cmd.MessageID {
-		t.Errorf("propriedade message_id deve acompanhar o messageId do envelope")
+		t.Errorf("the message_id property must match the envelope messageId")
 	}
 }
 
 func TestHandleRetryPublishFailureRequeues(t *testing.T) {
 	h := &fakeHandler{outcome: app.OutcomeRetry}
-	raw := &fakeRaw{err: errors.New("broker fora")}
+	raw := &fakeRaw{err: errors.New("broker down")}
 	d, ack := delivery(t, commandBody(t, 1))
 
 	newTestConsumer(raw).handle(context.Background(), h, d)
 
 	if ack.result != "nack-requeue" {
-		t.Fatalf("se não conseguiu agendar o retry, a mensagem volta para a fila; veio %s", ack.result)
+		t.Fatalf("if the retry could not be scheduled, the message goes back to the queue; got %s", ack.result)
 	}
 }
 
 func TestHandleInvalidMessageGoesToDLQ(t *testing.T) {
 	h := &fakeHandler{}
-	d, ack := delivery(t, []byte(`{"isto": "não é um comando"}`))
+	d, ack := delivery(t, []byte(`{"this": "is not a command"}`))
 	rec := &fakeRecorder{}
 
 	newTestConsumerWith(&fakeRaw{}, rec).handle(context.Background(), h, d)
 
 	if len(rec.outcomes) != 1 || rec.outcomes[0] != "invalid" {
-		t.Errorf("métrica = %v, want [invalid]", rec.outcomes)
+		t.Errorf("metric = %v, want [invalid]", rec.outcomes)
 	}
 	if ack.result != "nack-dlq" {
-		t.Fatalf("mensagem inválida vai para a DLQ, veio %s", ack.result)
+		t.Fatalf("an invalid message goes to the DLQ, got %s", ack.result)
 	}
 	if h.gotCmd.VideoID != "" {
-		t.Fatal("o caso de uso não deve ser chamado com mensagem inválida")
+		t.Fatal("the use case must not be called with an invalid message")
 	}
 }
 
@@ -217,14 +217,14 @@ func TestHandlePropagatesTraceparent(t *testing.T) {
 	newTestConsumer(&fakeRaw{}).handle(context.Background(), h, d)
 
 	if h.gotTP != "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" {
-		t.Fatalf("traceparent não chegou ao caso de uso: %q", h.gotTP)
+		t.Fatalf("traceparent did not reach the use case: %q", h.gotTP)
 	}
 }
 
 func TestTraceparentIsGeneratedWhenMissing(t *testing.T) {
 	tp := Traceparent(context.Background())
 	if len(tp) != 55 || tp[:3] != "00-" {
-		t.Fatalf("traceparent gerado inválido: %q", tp)
+		t.Fatalf("invalid generated traceparent: %q", tp)
 	}
 }
 
@@ -240,7 +240,7 @@ func TestRequeueAllNacksEverythingLeft(t *testing.T) {
 
 	for i, a := range acks {
 		if a.result != "nack-requeue" {
-			t.Errorf("mensagem %d: %s, want nack-requeue", i, a.result)
+			t.Errorf("message %d: %s, want nack-requeue", i, a.result)
 		}
 	}
 }

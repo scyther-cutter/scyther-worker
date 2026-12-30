@@ -45,11 +45,11 @@ type env struct {
 
 func TestWorkerEndToEnd(t *testing.T) {
 	if testing.Short() {
-		t.Skip("teste de integração: rode sem -short")
+		t.Skip("integration test: run without -short")
 	}
 	e := setup(t)
 
-	t.Run("vídeo válido vira zip e evt.video.completed", func(t *testing.T) {
+	t.Run("a valid video becomes a zip and evt.video.completed", func(t *testing.T) {
 		videoID, userID := uuid.NewString(), uuid.NewString()
 		putSource(t, e, userID, videoID, "../testdata/sample.mp4")
 		publishCommand(t, e, userID, videoID)
@@ -64,12 +64,12 @@ func TestWorkerEndToEnd(t *testing.T) {
 		}
 		decodePayload(t, done, &payload)
 		if payload.FrameCount != 3 {
-			t.Errorf("frameCount = %d, want 3 (3 s a 1 fps)", payload.FrameCount)
+			t.Errorf("frameCount = %d, want 3 (3 s at 1 fps)", payload.FrameCount)
 		}
 		assertZipHasFrames(t, e, payload.ZipKey, 3)
 	})
 
-	t.Run("arquivo que não é vídeo vira INVALID_MEDIA", func(t *testing.T) {
+	t.Run("a file that is not a video becomes INVALID_MEDIA", func(t *testing.T) {
 		videoID, userID := uuid.NewString(), uuid.NewString()
 		putSource(t, e, userID, videoID, "../testdata/not-a-video.mp4")
 		publishCommand(t, e, userID, videoID)
@@ -79,7 +79,7 @@ func TestWorkerEndToEnd(t *testing.T) {
 		assertFailedCode(t, failed, "INVALID_MEDIA")
 	})
 
-	t.Run("original ausente vira SOURCE_NOT_FOUND", func(t *testing.T) {
+	t.Run("a missing source becomes SOURCE_NOT_FOUND", func(t *testing.T) {
 		videoID, userID := uuid.NewString(), uuid.NewString()
 		publishCommand(t, e, userID, videoID)
 
@@ -88,7 +88,7 @@ func TestWorkerEndToEnd(t *testing.T) {
 		assertFailedCode(t, failed, "SOURCE_NOT_FOUND")
 	})
 
-	t.Run("falha recuperável volta pela fila de 5s e conclui na tentativa 2", func(t *testing.T) {
+	t.Run("a recoverable failure comes back through the 5s queue and completes on attempt 2", func(t *testing.T) {
 		videoID, userID := uuid.NewString(), uuid.NewString()
 		putSource(t, e, userID, videoID, "../testdata/sample.mp4")
 		e.flaky.failNext.Store(true)
@@ -162,7 +162,7 @@ type flakyExtractor struct {
 
 func (f *flakyExtractor) Extract(ctx context.Context, src string, fps float64, format domain.FrameFormat, outDir string, onProgress func(time.Duration)) error {
 	if f.failNext.CompareAndSwap(true, false) {
-		return errors.New("falha simulada do ffmpeg")
+		return errors.New("simulated ffmpeg failure")
 	}
 	return f.FrameExtractor.Extract(ctx, src, fps, format, outDir, onProgress)
 }
@@ -213,11 +213,11 @@ func waitEvent(t *testing.T, e *env, videoID string) amqp091.Delivery {
 			}
 			testutil.AssertMatchesSchema(t, d.Type+".v1", d.Body)
 			if got, _ := d.Headers["traceparent"].(string); traceID(got) != traceID(traceparent) {
-				t.Errorf("o evento deve continuar o trace do comando: %q", got)
+				t.Errorf("the event must continue the command trace: %q", got)
 			}
 			return d
 		case <-timeout:
-			t.Fatalf("nenhum evento para %s em 60 s", videoID)
+			t.Fatalf("no event for %s within 60 s", videoID)
 		}
 	}
 }
@@ -247,7 +247,7 @@ func decodePayload(t *testing.T, d amqp091.Delivery, v any) {
 func assertEventType(t *testing.T, d amqp091.Delivery, want string) {
 	t.Helper()
 	if d.Type != want {
-		t.Fatalf("evento = %s, want %s: %s", d.Type, want, d.Body)
+		t.Fatalf("event = %s, want %s: %s", d.Type, want, d.Body)
 	}
 }
 
@@ -274,9 +274,9 @@ func assertZipHasFrames(t *testing.T, e *env, key string, want int) {
 	b, _ := io.ReadAll(f)
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil {
-		t.Fatalf("zip inválido: %v", err)
+		t.Fatalf("invalid zip: %v", err)
 	}
 	if len(zr.File) != want {
-		t.Fatalf("zip com %d frames, want %d", len(zr.File), want)
+		t.Fatalf("zip with %d frames, want %d", len(zr.File), want)
 	}
 }

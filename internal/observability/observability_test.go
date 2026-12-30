@@ -35,7 +35,7 @@ func TestMetricsExposeJobOutcomes(t *testing.T) {
 		`go_goroutines`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("/metrics sem %q", want)
+			t.Errorf("/metrics without %q", want)
 		}
 	}
 }
@@ -43,7 +43,7 @@ func TestMetricsExposeJobOutcomes(t *testing.T) {
 func TestTracingWithoutEndpointOnlyInstallsPropagator(t *testing.T) {
 	shutdown := observability.StartTracing(context.Background(), "scyther-worker", "", quietLog)
 	if _, ok := otel.GetTextMapPropagator().(propagation.TraceContext); !ok {
-		t.Fatal("propagador W3C não instalado")
+		t.Fatal("W3C propagator not installed")
 	}
 	if err := shutdown(context.Background()); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestTracingExportsSpansToCollector(t *testing.T) {
 	defer collector.Close()
 
 	shutdown := observability.StartTracing(context.Background(), "scyther-worker", collector.URL, quietLog)
-	_, span := otel.Tracer("teste").Start(context.Background(), "um span")
+	_, span := otel.Tracer("test").Start(context.Background(), "a span")
 	span.End()
 	if err := shutdown(context.Background()); err != nil {
 		t.Fatal(err)
@@ -72,9 +72,9 @@ func TestTracingExportsSpansToCollector(t *testing.T) {
 	select {
 	case got := <-received:
 		if !strings.HasPrefix(got, "/v1/traces ") || !strings.Contains(got, "scyther-worker") {
-			t.Fatalf("exportação inesperada: %.80q", got)
+			t.Fatalf("unexpected export: %.80q", got)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("nenhum span exportado")
+		t.Fatal("no span exported")
 	}
 }

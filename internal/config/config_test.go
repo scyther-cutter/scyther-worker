@@ -29,19 +29,19 @@ func TestLoadAppliesDefaults(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	if cfg.AMQPQueue != "scyther-worker.process" || cfg.AMQPExchange != "scyther.events" {
-		t.Errorf("fila/exchange padrão errados: %+v", cfg)
+		t.Errorf("wrong default queue/exchange: %+v", cfg)
 	}
 	if cfg.Concurrency != 8 {
-		t.Errorf("concorrência padrão deve ser o nº de CPUs, veio %d", cfg.Concurrency)
+		t.Errorf("default concurrency must be the CPU count, got %d", cfg.Concurrency)
 	}
 	if cfg.MaxSizeBytes != 2<<30 || cfg.MaxDuration != 30*time.Minute {
-		t.Errorf("limites padrão errados: %d / %v", cfg.MaxSizeBytes, cfg.MaxDuration)
+		t.Errorf("wrong default limits: %d / %v", cfg.MaxSizeBytes, cfg.MaxDuration)
 	}
 	if cfg.ServiceName != "scyther-worker" || cfg.OTLPEndpoint != "" {
-		t.Errorf("tracing padrão errado: %q %q", cfg.ServiceName, cfg.OTLPEndpoint)
+		t.Errorf("wrong default tracing: %q %q", cfg.ServiceName, cfg.OTLPEndpoint)
 	}
 	if cfg.WorkDir != "/work" || cfg.HTTPAddr != ":8080" || cfg.S3Region != "us-east-1" {
-		t.Errorf("padrões errados: %+v", cfg)
+		t.Errorf("wrong defaults: %+v", cfg)
 	}
 }
 
@@ -60,10 +60,10 @@ func TestLoadReadsOverrides(t *testing.T) {
 	}
 	if cfg.Concurrency != 3 || cfg.MaxSizeBytes != 1000 || cfg.MaxDuration != 10*time.Minute ||
 		!cfg.S3UsePathStyle || cfg.ShutdownTimeout != 90*time.Second {
-		t.Errorf("overrides não aplicados: %+v", cfg)
+		t.Errorf("overrides not applied: %+v", cfg)
 	}
 	if cfg.OTLPEndpoint != "http://alloy:4318" {
-		t.Errorf("endpoint OTLP sem a barra final, veio %q", cfg.OTLPEndpoint)
+		t.Errorf("OTLP endpoint without the trailing slash, got %q", cfg.OTLPEndpoint)
 	}
 }
 
@@ -72,13 +72,13 @@ func TestLoadFFmpegThreadsSplitsCPUs(t *testing.T) {
 	m["WORKER_CONCURRENCY"] = "4"
 	cfg, _ := config.Load(env(m), 8)
 	if cfg.FFmpegThreads != 2 {
-		t.Errorf("8 CPUs / 4 jobs = 2 threads, veio %d", cfg.FFmpegThreads)
+		t.Errorf("8 CPUs / 4 jobs = 2 threads, got %d", cfg.FFmpegThreads)
 	}
 
 	m["WORKER_CONCURRENCY"] = "16"
 	cfg, _ = config.Load(env(m), 8)
 	if cfg.FFmpegThreads != 1 {
-		t.Errorf("mínimo de 1 thread, veio %d", cfg.FFmpegThreads)
+		t.Errorf("minimum of 1 thread, got %d", cfg.FFmpegThreads)
 	}
 }
 
@@ -86,11 +86,11 @@ func TestLoadReportsAllProblems(t *testing.T) {
 	m := map[string]string{"WORKER_CONCURRENCY": "zero", "MAX_DURATION": "muito", "S3_USE_PATH_STYLE": "talvez"}
 	_, err := config.Load(env(m), 8)
 	if err == nil {
-		t.Fatal("esperava erro")
+		t.Fatal("expected an error")
 	}
 	for _, want := range []string{"AMQP_URL", "REDIS_URL", "S3_BUCKET", "WORKER_CONCURRENCY", "MAX_DURATION", "S3_USE_PATH_STYLE"} {
 		if !strings.Contains(err.Error(), want) {
-			t.Errorf("erro deveria citar %s: %v", want, err)
+			t.Errorf("the error should mention %s: %v", want, err)
 		}
 	}
 }

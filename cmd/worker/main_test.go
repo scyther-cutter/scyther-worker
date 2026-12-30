@@ -25,7 +25,7 @@ func lookup(m map[string]string) func(string) (string, bool) {
 
 func baseEnv(t *testing.T) map[string]string {
 	return map[string]string{
-		"AMQP_URL":      "amqp://scyther:scyther@127.0.0.1:1", // porta 1: conexão recusada
+		"AMQP_URL":      "amqp://scyther:scyther@127.0.0.1:1", // port 1: connection refused
 		"REDIS_URL":     "redis://127.0.0.1:1",
 		"S3_BUCKET":     "scyther-videos",
 		"S3_ACCESS_KEY": "scyther",
@@ -45,39 +45,39 @@ func TestMainExitsWithCodeOneOnError(t *testing.T) {
 	main()
 
 	if code != 1 {
-		t.Fatalf("código de saída = %d, want 1", code)
+		t.Fatalf("exit code = %d, want 1", code)
 	}
 }
 
 func TestRunFailsFastOnStartupProblems(t *testing.T) {
-	aFile := filepath.Join(t.TempDir(), "arquivo")
+	aFile := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(aFile, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	cases := map[string]func(env map[string]string){
-		"config inválida":            func(env map[string]string) { delete(env, "AMQP_URL") },
-		"WORK_DIR dentro de arquivo": func(env map[string]string) { env["WORK_DIR"] = filepath.Join(aFile, "work") },
-		"REDIS_URL inválida":         func(env map[string]string) { env["REDIS_URL"] = "nao-e-url" },
-		"RabbitMQ fora do ar":        func(env map[string]string) {},
+		"invalid config":         func(env map[string]string) { delete(env, "AMQP_URL") },
+		"WORK_DIR inside a file": func(env map[string]string) { env["WORK_DIR"] = filepath.Join(aFile, "work") },
+		"invalid REDIS_URL":      func(env map[string]string) { env["REDIS_URL"] = "not-a-url" },
+		"RabbitMQ down":          func(env map[string]string) {},
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
 			env := baseEnv(t)
 			change(env)
 			if err := run(context.Background(), lookup(env)); err == nil {
-				t.Fatal("esperava erro")
+				t.Fatal("expected an error")
 			}
 		})
 	}
 
-	t.Run("perfil AWS inexistente", func(t *testing.T) {
+	t.Run("missing AWS profile", func(t *testing.T) {
 		t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "config"))
-		t.Setenv("AWS_PROFILE", "perfil-que-nao-existe")
+		t.Setenv("AWS_PROFILE", "profile-that-does-not-exist")
 		env := baseEnv(t)
 		delete(env, "S3_ACCESS_KEY")
 		if err := run(context.Background(), lookup(env)); err == nil {
-			t.Fatal("esperava erro")
+			t.Fatal("expected an error")
 		}
 	})
 }
@@ -85,7 +85,7 @@ func TestRunFailsFastOnStartupProblems(t *testing.T) {
 func TestNewLoggerFallsBackToInfo(t *testing.T) {
 	log := newLogger("barulhento")
 	if !log.Enabled(context.Background(), slog.LevelInfo) || log.Enabled(context.Background(), slog.LevelDebug) {
-		t.Fatal("nível inválido deve cair para info")
+		t.Fatal("an invalid level must fall back to info")
 	}
 }
 
@@ -98,15 +98,15 @@ func TestRunEndToEnd(t *testing.T) {
 	env["S3_ENDPOINT"] = s3cfg.Endpoint
 	env["S3_USE_PATH_STYLE"] = "true"
 
-	t.Run("falha se não conseguir abrir os canais", func(t *testing.T) {
+	t.Run("fails if it cannot open the channels", func(t *testing.T) {
 		broken := maps.Clone(env)
-		broken["AMQP_URL"] = amqpURL + "?channel_max=1" // só cabe o canal do publisher
+		broken["AMQP_URL"] = amqpURL + "?channel_max=1" // only the publisher channel fits
 		if err := run(context.Background(), lookup(broken)); err == nil {
-			t.Fatal("esperava erro ao abrir o canal do consumer")
+			t.Fatal("expected an error opening the consumer channel")
 		}
 	})
 
-	t.Run("falha se a porta HTTP estiver ocupada", func(t *testing.T) {
+	t.Run("fails if the HTTP port is taken", func(t *testing.T) {
 		busy, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -115,11 +115,11 @@ func TestRunEndToEnd(t *testing.T) {
 		withBusyPort := maps.Clone(env)
 		withBusyPort["HTTP_ADDR"] = busy.Addr().String()
 		if err := run(context.Background(), lookup(withBusyPort)); err == nil {
-			t.Fatal("esperava erro com a porta ocupada")
+			t.Fatal("expected an error with the port taken")
 		}
 	})
 
-	t.Run("processa um vídeo e desliga", func(t *testing.T) {
+	t.Run("processes a video and shuts down", func(t *testing.T) {
 		env["HTTP_ADDR"] = freeAddr(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		result := make(chan error, 1)
@@ -135,10 +135,10 @@ func TestRunEndToEnd(t *testing.T) {
 			select {
 			case d := <-events:
 				if d.Type != want {
-					t.Fatalf("evento = %s, want %s: %s", d.Type, want, d.Body)
+					t.Fatalf("event = %s, want %s: %s", d.Type, want, d.Body)
 				}
 			case <-time.After(60 * time.Second):
-				t.Fatalf("sem %s em 60 s", want)
+				t.Fatalf("no %s within 60 s", want)
 			}
 		}
 
@@ -171,7 +171,7 @@ func waitReady(t *testing.T, url string) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatal("worker não ficou pronto em 30 s")
+	t.Fatal("worker not ready within 30 s")
 }
 
 func putSample(t *testing.T, cfg s3.Config) {
