@@ -77,10 +77,10 @@ type fakePublisher struct {
 
 func (p *fakePublisher) Publish(_ context.Context, key string, env messaging.Envelope) error {
 	if key == p.failOn {
-		return errors.New("broker fora")
+		return errors.New("broker down")
 	}
 	if key != env.Type {
-		return fmt.Errorf("routing key %s diferente do type %s", key, env.Type)
+		return fmt.Errorf("routing key %s differs from type %s", key, env.Type)
 	}
 	p.events = append(p.events, env)
 	return nil
@@ -204,7 +204,7 @@ func (h *harness) run(t *testing.T, cmd domain.ProcessCommand) (app.Outcome, err
 	outcome, err := h.uc.Execute(context.Background(), cmd)
 	entries, _ := os.ReadDir(h.workDir)
 	if len(entries) != 0 {
-		t.Errorf("o diretório de trabalho deve ser limpo, sobrou %d entrada(s)", len(entries))
+		t.Errorf("the work directory must be cleaned, %d entry(ies) left", len(entries))
 	}
 	return outcome, err
 }
@@ -217,15 +217,15 @@ func (h *harness) assertFailedWith(t *testing.T, outcome app.Outcome, err error,
 func (h *harness) assertFinalFailure(t *testing.T, want, outcome app.Outcome, err error, code domain.ErrorCode) {
 	t.Helper()
 	if err != nil || outcome != want {
-		t.Fatalf("esperava %v sem erro, veio %v / %v", want, outcome, err)
+		t.Fatalf("expected %v without error, got %v / %v", want, outcome, err)
 	}
 	last := h.publisher.events[len(h.publisher.events)-1]
 	if last.Type != messaging.TypeFailed {
-		t.Fatalf("último evento = %s, want %s", last.Type, messaging.TypeFailed)
+		t.Fatalf("last event = %s, want %s", last.Type, messaging.TypeFailed)
 	}
 	b, _ := json.Marshal(last.Payload)
 	if !bytes.Contains(b, []byte(`"errorCode":"`+string(code)+`"`)) {
-		t.Fatalf("payload sem errorCode %s: %s", code, b)
+		t.Fatalf("payload without errorCode %s: %s", code, b)
 	}
 }
 
@@ -235,36 +235,36 @@ func TestProcessVideoHappyPath(t *testing.T) {
 
 	outcome, err := h.run(t, cmd)
 	if err != nil || outcome != app.OutcomeCompleted {
-		t.Fatalf("esperava OutcomeCompleted, veio %v / %v", outcome, err)
+		t.Fatalf("expected OutcomeCompleted, got %v / %v", outcome, err)
 	}
 
 	if got := h.publisher.types(); len(got) != 2 || got[0] != messaging.TypeProcessingStarted || got[1] != messaging.TypeCompleted {
-		t.Fatalf("eventos = %v", got)
+		t.Fatalf("events = %v", got)
 	}
 	if h.extractor.gotFPS != 2 {
-		t.Errorf("fps repassado = %v, want 2", h.extractor.gotFPS)
+		t.Errorf("fps passed on = %v, want 2", h.extractor.gotFPS)
 	}
 	if h.extractor.gotThumbAt != 10*time.Second {
-		t.Errorf("miniatura em %v, want 10%% da duração (10s)", h.extractor.gotThumbAt)
+		t.Errorf("thumbnail at %v, want 10%% of the duration (10s)", h.extractor.gotThumbAt)
 	}
 	if string(h.storage.objects[cmd.ThumbnailKey()]) != "thumb" {
-		t.Error("miniatura não foi enviada para a chave determinística")
+		t.Error("the thumbnail was not uploaded to the deterministic key")
 	}
 
 	zipBytes := h.storage.objects[cmd.ZipKey()]
 	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
-		t.Fatalf("zip inválido: %v", err)
+		t.Fatalf("invalid zip: %v", err)
 	}
 	if len(zr.File) != 3 {
-		t.Fatalf("zip com %d arquivos, want 3", len(zr.File))
+		t.Fatalf("zip with %d files, want 3", len(zr.File))
 	}
 	for i, f := range zr.File {
 		if want := fmt.Sprintf("frame_%05d.jpg", i+1); f.Name != want {
-			t.Errorf("arquivo %d = %s, want %s", i, f.Name, want)
+			t.Errorf("file %d = %s, want %s", i, f.Name, want)
 		}
 		if f.Method != zip.Store {
-			t.Errorf("%s deve usar Store, usou %d", f.Name, f.Method)
+			t.Errorf("%s must use Store, used %d", f.Name, f.Method)
 		}
 	}
 
@@ -272,11 +272,11 @@ func TestProcessVideoHappyPath(t *testing.T) {
 	b, _ := json.Marshal(h.publisher.events[1].Payload)
 	_ = json.Unmarshal(b, &payload)
 	if payload["frameCount"] != float64(3) || payload["zipSizeBytes"] != float64(len(zipBytes)) || payload["durationSeconds"] != float64(100) {
-		t.Errorf("payload de completed incorreto: %s", b)
+		t.Errorf("wrong completed payload: %s", b)
 	}
 
 	if got := h.progress.reported; len(got) < 2 || got[0] != 50 || got[len(got)-1] != 100 {
-		t.Errorf("progresso = %v, want [50 ... 100]", got)
+		t.Errorf("progress = %v, want [50 ... 100]", got)
 	}
 }
 
@@ -297,10 +297,10 @@ func TestProcessVideoOfPreviousExecutionKeepsTheZipOfTheCurrentOne(t *testing.T)
 	zipBytes := h.storage.objects[current.ZipKey()]
 	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
-		t.Fatalf("zip inválido: %v", err)
+		t.Fatalf("invalid zip: %v", err)
 	}
 	if len(zr.File) != 3 {
-		t.Fatalf("zip da execução atual com %d arquivos, want 3", len(zr.File))
+		t.Fatalf("zip of the current execution with %d files, want 3", len(zr.File))
 	}
 }
 
@@ -310,12 +310,12 @@ func TestProcessVideoNonRetryableFailures(t *testing.T) {
 		setup func(h *harness)
 		code  domain.ErrorCode
 	}{
-		{"original não existe", func(h *harness) { h.storage.headErr = ports.ErrNotFound }, domain.CodeSourceNotFound},
-		{"original some no download", func(h *harness) { h.storage.downloadErr = ports.ErrNotFound }, domain.CodeSourceNotFound},
-		{"grande demais", func(h *harness) { h.storage.size = 2001 }, domain.CodeTooLarge},
-		{"não é vídeo", func(h *harness) { h.probe.err = ports.ErrInvalidMedia }, domain.CodeInvalidMedia},
-		{"longo demais", func(h *harness) { h.probe.info.Duration = time.Hour }, domain.CodeTooLong},
-		{"nenhum frame", func(h *harness) { h.extractor.frames = 0 }, domain.CodeInvalidMedia},
+		{"source does not exist", func(h *harness) { h.storage.headErr = ports.ErrNotFound }, domain.CodeSourceNotFound},
+		{"source vanishes during download", func(h *harness) { h.storage.downloadErr = ports.ErrNotFound }, domain.CodeSourceNotFound},
+		{"too large", func(h *harness) { h.storage.size = 2001 }, domain.CodeTooLarge},
+		{"not a video", func(h *harness) { h.probe.err = ports.ErrInvalidMedia }, domain.CodeInvalidMedia},
+		{"too long", func(h *harness) { h.probe.info.Duration = time.Hour }, domain.CodeTooLong},
+		{"no frame", func(h *harness) { h.extractor.frames = 0 }, domain.CodeInvalidMedia},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -329,12 +329,12 @@ func TestProcessVideoNonRetryableFailures(t *testing.T) {
 
 func TestProcessVideoRetryableFailureWithAttemptsLeft(t *testing.T) {
 	cases := map[string]func(h *harness){
-		"ffmpeg falha":     func(h *harness) { h.extractor.extractErr = errors.New("exit 1") },
-		"miniatura falha":  func(h *harness) { h.extractor.thumbErr = errors.New("exit 1") },
-		"S3 fora no head":  func(h *harness) { h.storage.headErr = errors.New("timeout") },
-		"download falha":   func(h *harness) { h.storage.downloadErr = errors.New("timeout") },
-		"upload do zip":    func(h *harness) { h.storage.uploadErr = errors.New("timeout") },
-		"put da miniatura": func(h *harness) { h.storage.putErr = errors.New("timeout") },
+		"ffmpeg fails":    func(h *harness) { h.extractor.extractErr = errors.New("exit 1") },
+		"thumbnail fails": func(h *harness) { h.extractor.thumbErr = errors.New("exit 1") },
+		"S3 down on head": func(h *harness) { h.storage.headErr = errors.New("timeout") },
+		"download fails":  func(h *harness) { h.storage.downloadErr = errors.New("timeout") },
+		"zip upload":      func(h *harness) { h.storage.uploadErr = errors.New("timeout") },
+		"thumbnail put":   func(h *harness) { h.storage.putErr = errors.New("timeout") },
 	}
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -342,11 +342,11 @@ func TestProcessVideoRetryableFailureWithAttemptsLeft(t *testing.T) {
 			setup(h)
 			outcome, err := h.run(t, command(2))
 			if err != nil || outcome != app.OutcomeRetry {
-				t.Fatalf("esperava OutcomeRetry, veio %v / %v", outcome, err)
+				t.Fatalf("expected OutcomeRetry, got %v / %v", outcome, err)
 			}
 			for _, e := range h.publisher.events {
 				if e.Type == messaging.TypeFailed {
-					t.Fatal("falha recuperável com tentativa sobrando não pode emitir evt.video.failed")
+					t.Fatal("a recoverable failure with attempts left must not emit evt.video.failed")
 				}
 			}
 		})
@@ -372,7 +372,7 @@ func TestProcessVideoPublishFailureIsUnexpected(t *testing.T) {
 			}
 			_, err := h.run(t, command(1))
 			if !errors.Is(err, app.ErrPublish) {
-				t.Fatalf("esperava ErrPublish, veio %v", err)
+				t.Fatalf("expected ErrPublish, got %v", err)
 			}
 		})
 	}
@@ -380,21 +380,21 @@ func TestProcessVideoPublishFailureIsUnexpected(t *testing.T) {
 
 func TestProcessVideoUnexpectedProbeError(t *testing.T) {
 	h := newHarness(t)
-	h.probe.err = errors.New("ffprobe não encontrado")
+	h.probe.err = errors.New("ffprobe not found")
 
 	_, err := h.run(t, command(1))
 	if err == nil || errors.Is(err, app.ErrPublish) {
-		t.Fatalf("erro inesperado do probe deve voltar como erro comum, veio %v", err)
+		t.Fatalf("an unexpected probe error must come back as a plain error, got %v", err)
 	}
 }
 
 func TestProcessVideoIgnoresProgressFailures(t *testing.T) {
 	h := newHarness(t)
-	h.progress.err = errors.New("redis fora")
+	h.progress.err = errors.New("redis down")
 
 	outcome, err := h.run(t, command(1))
 	if err != nil || outcome != app.OutcomeCompleted {
-		t.Fatalf("falha no Redis não deve falhar o vídeo, veio %v / %v", outcome, err)
+		t.Fatalf("a Redis failure must not fail the video, got %v / %v", outcome, err)
 	}
 }
 
@@ -404,7 +404,7 @@ func TestProcessVideoCanceledContextIsUnexpected(t *testing.T) {
 
 	_, err := h.run(t, command(1))
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelamento (shutdown) deve voltar como erro, para o consumer devolver a mensagem; veio %v", err)
+		t.Fatalf("cancellation (shutdown) must come back as an error so the consumer requeues the message; got %v", err)
 	}
 }
 
@@ -424,12 +424,12 @@ func TestOutcomeString(t *testing.T) {
 
 func TestProcessVideoUnexpectedLocalDiskErrors(t *testing.T) {
 	cases := map[string]func(h *harness){
-		"WORK_DIR não existe": func(h *harness) {
-			h.deps.WorkDir = filepath.Join(h.workDir, "nao-existe")
+		"WORK_DIR does not exist": func(h *harness) {
+			h.deps.WorkDir = filepath.Join(h.workDir, "does-not-exist")
 			h.uc = app.NewProcessVideo(h.deps)
 		},
-		"diretório some após extração":   func(h *harness) { h.extractor.removeOutDir = true },
-		"miniatura não gravada no disco": func(h *harness) { h.extractor.thumbNoFile = true },
+		"directory vanishes after extraction": func(h *harness) { h.extractor.removeOutDir = true },
+		"thumbnail not written to disk":       func(h *harness) { h.extractor.thumbNoFile = true },
 	}
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -438,7 +438,7 @@ func TestProcessVideoUnexpectedLocalDiskErrors(t *testing.T) {
 			_, err := h.run(t, command(1))
 			var perr *domain.ProcessingError
 			if err == nil || errors.As(err, &perr) {
-				t.Fatalf("problema no disco local é erro inesperado (DLQ), veio %v", err)
+				t.Fatalf("a local disk problem is an unexpected error (DLQ), got %v", err)
 			}
 		})
 	}

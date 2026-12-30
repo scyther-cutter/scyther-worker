@@ -23,7 +23,7 @@ const (
 func skipShort(t *testing.T) {
 	t.Helper()
 	if testing.Short() {
-		t.Skip("teste de integração: rode sem -short")
+		t.Skip("integration test: run without -short")
 	}
 }
 
@@ -33,7 +33,7 @@ func StartRedis(t *testing.T) string {
 	ctx := context.Background()
 	c, err := tcredis.Run(ctx, "redis:7.4-alpine")
 	if err != nil {
-		t.Fatalf("subindo Redis: %v", err)
+		t.Fatalf("starting Redis: %v", err)
 	}
 	t.Cleanup(func() { _ = c.Terminate(context.Background()) })
 	url, err := c.ConnectionString(ctx)
@@ -49,7 +49,7 @@ func StartRabbit(t *testing.T) string {
 	ctx := context.Background()
 	c, err := tcrabbit.Run(ctx, "rabbitmq:4.2-management-alpine")
 	if err != nil {
-		t.Fatalf("subindo RabbitMQ: %v", err)
+		t.Fatalf("starting RabbitMQ: %v", err)
 	}
 	t.Cleanup(func() { _ = c.Terminate(context.Background()) })
 	url, err := c.AmqpURL(ctx)
@@ -154,7 +154,7 @@ func StartS3(t *testing.T) s3.Config {
 		testcontainers.WithWaitStrategy(wait.ForListeningPort("9000/tcp")),
 	)
 	if err != nil {
-		t.Fatalf("subindo RustFS: %v", err)
+		t.Fatalf("starting RustFS: %v", err)
 	}
 	t.Cleanup(func() { _ = c.Terminate(context.Background()) })
 	endpoint, err := c.PortEndpoint(ctx, "9000/tcp", "http")
@@ -174,7 +174,7 @@ func StartS3(t *testing.T) s3.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// O RustFS abre a porta antes de estar pronto e responde 503 por alguns instantes.
+	// RustFS opens the port before it is ready and answers 503 for a few moments.
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		err := storage.CreateBucket(ctx)
@@ -182,7 +182,7 @@ func StartS3(t *testing.T) s3.Config {
 			return cfg
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("criando bucket: %v", err)
+			t.Fatalf("creating bucket: %v", err)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

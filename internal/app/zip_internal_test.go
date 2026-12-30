@@ -9,7 +9,7 @@ import (
 
 type failingWriter struct{}
 
-func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("conexão caiu") }
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("connection dropped") }
 
 func writeFrames(t *testing.T, dir string, sizes ...int) []string {
 	t.Helper()
@@ -24,12 +24,12 @@ func writeFrames(t *testing.T, dir string, sizes ...int) []string {
 	return paths
 }
 
-// O zip.Writer usa buffer: variar o tamanho faz a falha surgir em pontos diferentes do código.
+// zip.Writer buffers: varying the size makes the failure surface at different points in the code.
 func TestWriteZipPropagatesWriterFailures(t *testing.T) {
 	for size := 0; size <= 9000; size += 7 {
 		frames := writeFrames(t, t.TempDir(), size, size)
 		if err := writeZip(failingWriter{}, frames); err == nil {
-			t.Fatalf("frames de %d bytes: esperava erro do writer", size)
+			t.Fatalf("frames of %d bytes: expected a writer error", size)
 		}
 	}
 }
@@ -37,7 +37,7 @@ func TestWriteZipPropagatesWriterFailures(t *testing.T) {
 func TestWriteZipFailsWhenFrameIsMissing(t *testing.T) {
 	err := writeZip(&discard{}, []string{filepath.Join(t.TempDir(), "frame_00001.jpg")})
 	if !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("esperava ErrNotExist, veio %v", err)
+		t.Fatalf("expected ErrNotExist, got %v", err)
 	}
 }
 
@@ -50,7 +50,7 @@ func TestWriteZipFailsWhenFrameCannotBeDeleted(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
 	if err := writeZip(&discard{}, frames); !errors.Is(err, os.ErrPermission) {
-		t.Fatalf("esperava ErrPermission, veio %v", err)
+		t.Fatalf("expected ErrPermission, got %v", err)
 	}
 }
 

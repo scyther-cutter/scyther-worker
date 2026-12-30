@@ -12,7 +12,7 @@ FROM mwader/static-ffmpeg:7.1.1 AS ffmpeg
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 COPY --from=build /out/worker /usr/local/bin/worker
-# Sem shell para mkdir: /work vem pronto com o dono nonroot, e o volume herda esse dono.
+# No shell for mkdir: /work comes ready, owned by nonroot, and the volume inherits that owner.
 COPY --from=build --chown=65532:65532 /out/work /work
 ENV WORK_DIR=/work
 VOLUME /work

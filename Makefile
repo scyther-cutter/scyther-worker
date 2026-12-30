@@ -13,7 +13,7 @@ test-all:
 cover:
 	go test -race -coverpkg=$(COVERPKG) -coverprofile=$(COVERAGE) ./...
 	@go tool cover -func=$(COVERAGE) | awk '$$3 != "100.0%" { missing = missing "\n  " $$0 } \
-		END { if (missing != "") { print "cobertura abaixo de 100%:" missing; exit 1 } print "cobertura: 100%" }'
+		END { if (missing != "") { print "coverage below 100%:" missing; exit 1 } print "coverage: 100%" }'
 
 lint:
 	test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)

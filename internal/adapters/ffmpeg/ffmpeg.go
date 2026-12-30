@@ -53,10 +53,10 @@ func (p *Probe) Probe(ctx context.Context, path string) (domain.MediaInfo, error
 		} `json:"format"`
 	}
 	if err := json.Unmarshal(out, &parsed); err != nil {
-		return domain.MediaInfo{}, fmt.Errorf("lendo saída do ffprobe: %w", err)
+		return domain.MediaInfo{}, fmt.Errorf("reading ffprobe output: %w", err)
 	}
 	if len(parsed.Streams) == 0 {
-		return domain.MediaInfo{}, fmt.Errorf("%w: sem stream de vídeo", ports.ErrInvalidMedia)
+		return domain.MediaInfo{}, fmt.Errorf("%w: no video stream", ports.ErrInvalidMedia)
 	}
 
 	seconds, _ := strconv.ParseFloat(parsed.Format.Duration, 64)
@@ -92,7 +92,7 @@ func (e *Extractor) Extract(ctx context.Context, src string, fps float64, format
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
-	// StdoutPipe só falha se o Stdout já estiver definido.
+	// StdoutPipe only fails if Stdout is already set.
 	stdout, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
 		return runError(ctx, err, "")
@@ -136,7 +136,7 @@ func readProgress(r io.Reader, onProgress func(time.Duration)) {
 			onProgress(time.Duration(us) * time.Microsecond)
 		}
 	}
-	// Esvazia o resto para o ffmpeg não travar se o Scanner parar antes do fim.
+	// Drains the rest so ffmpeg does not block if the Scanner stops early.
 	_, _ = io.Copy(io.Discard, r)
 }
 

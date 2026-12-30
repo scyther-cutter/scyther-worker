@@ -41,7 +41,7 @@ func New(ctx context.Context, cfg Config) (*Storage, error) {
 	}
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("configurando AWS SDK: %w", err)
+		return nil, fmt.Errorf("configuring the AWS SDK: %w", err)
 	}
 
 	client := awss3.NewFromConfig(awsCfg, func(o *awss3.Options) {
@@ -83,7 +83,7 @@ func (s *Storage) Download(ctx context.Context, key, dstPath string) error {
 	}
 	if _, err := io.Copy(f, out.Body); err != nil {
 		f.Close()
-		return fmt.Errorf("baixando %s: %w", key, err)
+		return fmt.Errorf("downloading %s: %w", key, err)
 	}
 	return f.Close()
 }

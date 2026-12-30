@@ -32,7 +32,7 @@ type failingOpener struct {
 func (o *failingOpener) Channel() (*amqp.Channel, error) {
 	o.calls++
 	if o.calls >= o.failOn {
-		return nil, errors.New("sem canais disponíveis")
+		return nil, errors.New("no channels available")
 	}
 	return o.conn.Channel()
 }
@@ -60,7 +60,7 @@ func TestBrokerIntegration(t *testing.T) {
 	ctx := context.Background()
 	cfg := ConsumerConfig{Queue: testutil.Queue, Concurrency: 2, ShutdownTimeout: 5 * time.Second}
 
-	t.Run("Publish espera o confirm e segue o contrato", func(t *testing.T) {
+	t.Run("Publish waits for the confirm and follows the contract", func(t *testing.T) {
 		publisher, err := NewPublisher(conn, testutil.Exchange)
 		if err != nil {
 			t.Fatal(err)
@@ -77,11 +77,11 @@ func TestBrokerIntegration(t *testing.T) {
 		testutil.AssertMatchesSchema(t, "evt.video.processing-started.v1", d.Body)
 		if d.ContentType != "application/json" || d.DeliveryMode != amqp.Persistent || d.MessageId != env.MessageID ||
 			d.Type != env.Type || d.CorrelationId != cmd.VideoID || d.Headers["traceparent"] != "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" {
-			t.Fatalf("propriedades AMQP fora do contrato: %+v", d)
+			t.Fatalf("AMQP properties outside the contract: %+v", d)
 		}
 	})
 
-	t.Run("PublishRaw falha quando o broker recusa", func(t *testing.T) {
+	t.Run("PublishRaw fails when the broker refuses", func(t *testing.T) {
 		publisher, _ := NewPublisher(conn, testutil.Exchange)
 		ch, _ := conn.Channel()
 		defer ch.Close()
@@ -90,51 +90,51 @@ func TestBrokerIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := publisher.PublishRaw(ctx, "", "cheia", amqp.Publishing{Body: []byte("x")}); err == nil {
-			t.Fatal("esperava erro com nack do broker")
+			t.Fatal("expected an error on broker nack")
 		}
 	})
 
-	t.Run("PublishRaw falha com o canal fechado", func(t *testing.T) {
+	t.Run("PublishRaw fails with the channel closed", func(t *testing.T) {
 		publisher, _ := NewPublisher(conn, testutil.Exchange)
 		if err := publisher.Close(); err != nil {
 			t.Fatal(err)
 		}
 		if err := publisher.PublishRaw(ctx, "", testutil.Queue, amqp.Publishing{}); err == nil {
-			t.Fatal("esperava erro com o canal fechado")
+			t.Fatal("expected an error with the channel closed")
 		}
 	})
 
-	t.Run("construtores propagam falhas do canal", func(t *testing.T) {
+	t.Run("constructors propagate channel failures", func(t *testing.T) {
 		if _, err := NewPublisher(&failingOpener{conn: conn, failOn: 1}, testutil.Exchange); err == nil {
-			t.Error("NewPublisher: esperava erro ao abrir canal")
+			t.Error("NewPublisher: expected an error opening the channel")
 		}
 		if _, err := NewPublisher(closedChannelOpener{conn}, testutil.Exchange); err == nil {
-			t.Error("NewPublisher: esperava erro no Confirm")
+			t.Error("NewPublisher: expected an error on Confirm")
 		}
 		if _, err := NewConsumer(&failingOpener{conn: conn, failOn: 1}, cfg, nil, testFactory(), quietLog); err == nil {
-			t.Error("NewConsumer: esperava erro ao abrir canal")
+			t.Error("NewConsumer: expected an error opening the channel")
 		}
 		if _, err := NewConsumer(closedChannelOpener{conn}, cfg, nil, testFactory(), quietLog); err == nil {
-			t.Error("NewConsumer: esperava erro no Qos")
+			t.Error("NewConsumer: expected an error on Qos")
 		}
 		for failOn := 1; failOn <= 2; failOn++ {
 			if _, _, err := Open(&failingOpener{conn: conn, failOn: failOn}, testutil.Exchange, cfg, testFactory(), quietLog); err == nil {
-				t.Errorf("Open: esperava erro quando o canal %d falha", failOn)
+				t.Errorf("Open: expected an error when channel %d fails", failOn)
 			}
 		}
 	})
 
-	t.Run("Run falha se a fila não existe", func(t *testing.T) {
-		_, consumer, err := Open(conn, testutil.Exchange, ConsumerConfig{Queue: "nao-existe", Concurrency: 1}, testFactory(), quietLog)
+	t.Run("Run fails if the queue does not exist", func(t *testing.T) {
+		_, consumer, err := Open(conn, testutil.Exchange, ConsumerConfig{Queue: "does-not-exist", Concurrency: 1}, testFactory(), quietLog)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := consumer.Run(ctx, nil); err == nil {
-			t.Fatal("esperava erro ao consumir fila inexistente")
+			t.Fatal("expected an error consuming a missing queue")
 		}
 	})
 
-	t.Run("Run processa e desliga com elegância", func(t *testing.T) {
+	t.Run("Run processes and shuts down gracefully", func(t *testing.T) {
 		_, consumer, err := Open(testutil.Dial(t, url), testutil.Exchange, cfg, testFactory(), quietLog)
 		if err != nil {
 			t.Fatal(err)
@@ -151,7 +151,7 @@ func TestBrokerIntegration(t *testing.T) {
 
 		testutil.PublishCommand(t, conn, testutil.ReadExample(t, "cmd.video.process.json"), nil)
 		if got := <-processed; got != "3f6c1e2a-8b4d-4c1f-9a7e-2d5b6c8e9f01" {
-			t.Fatalf("processou %s", got)
+			t.Fatalf("processed %s", got)
 		}
 
 		stop()
@@ -159,16 +159,16 @@ func TestBrokerIntegration(t *testing.T) {
 			t.Fatalf("Run: %v", err)
 		}
 		if consumer.Consuming() {
-			t.Fatal("depois de parar, Consuming deve ser false")
+			t.Fatal("after stopping, Consuming must be false")
 		}
 		ch, _ := conn.Channel()
 		defer ch.Close()
 		if _, ok, _ := ch.Get(testutil.Queue, false); ok {
-			t.Fatal("a fila deveria estar vazia depois do ack")
+			t.Fatal("the queue should be empty after the ack")
 		}
 	})
 
-	t.Run("prazo de desligamento vencido cancela o job e devolve a mensagem", func(t *testing.T) {
+	t.Run("an expired shutdown deadline cancels the job and requeues the message", func(t *testing.T) {
 		quick := cfg
 		quick.ShutdownTimeout = 100 * time.Millisecond
 		_, consumer, err := Open(testutil.Dial(t, url), testutil.Exchange, quick, testFactory(), quietLog)
@@ -197,11 +197,11 @@ func TestBrokerIntegration(t *testing.T) {
 		defer ch.Close()
 		d, ok, err := ch.Get(testutil.Queue, true)
 		if err != nil || !ok || !d.Redelivered {
-			t.Fatalf("esperava a mensagem de volta na fila (ok=%v, err=%v)", ok, err)
+			t.Fatalf("expected the message back in the queue (ok=%v, err=%v)", ok, err)
 		}
 	})
 
-	t.Run("Run devolve erro se a conexão cair", func(t *testing.T) {
+	t.Run("Run returns an error if the connection drops", func(t *testing.T) {
 		ownConn := testutil.Dial(t, url)
 		_, consumer, err := Open(ownConn, testutil.Exchange, cfg, testFactory(), quietLog)
 		if err != nil {
@@ -211,8 +211,8 @@ func TestBrokerIntegration(t *testing.T) {
 		waitUntil(t, consumer.Consuming)
 
 		_ = ownConn.Close()
-		if err := <-result; err == nil || !strings.Contains(err.Error(), "fechado") {
-			t.Fatalf("esperava erro de canal fechado, veio %v", err)
+		if err := <-result; err == nil || !strings.Contains(err.Error(), "closed") {
+			t.Fatalf("expected a closed channel error, got %v", err)
 		}
 	})
 }
@@ -228,7 +228,7 @@ func waitUntil(t *testing.T, cond func() bool) {
 	deadline := time.Now().Add(10 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
-			t.Fatal("condição não atingida em 10 s")
+			t.Fatal("condition not met within 10 s")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

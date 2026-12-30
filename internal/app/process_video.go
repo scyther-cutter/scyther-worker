@@ -34,7 +34,7 @@ func (o Outcome) String() string {
 	return [...]string{"completed", "failed", "retry", "exhausted"}[o]
 }
 
-var ErrPublish = errors.New("falha ao publicar evento")
+var ErrPublish = errors.New("failed to publish event")
 
 type Deps struct {
 	Storage   ports.Storage
@@ -63,10 +63,10 @@ func (uc *ProcessVideo) Execute(ctx context.Context, cmd domain.ProcessCommand) 
 		return 0, err
 	}
 
-	// Diretório único: o mesmo vídeo pode chegar duas vezes ao mesmo pod.
+	// Unique directory: the same video can reach the same pod twice.
 	dir, err := os.MkdirTemp(uc.deps.WorkDir, cmd.VideoID+"-")
 	if err != nil {
-		return 0, fmt.Errorf("criando diretório de trabalho: %w", err)
+		return 0, fmt.Errorf("creating the work directory: %w", err)
 	}
 	defer os.RemoveAll(dir)
 
@@ -78,7 +78,7 @@ func (uc *ProcessVideo) Execute(ctx context.Context, cmd domain.ProcessCommand) 
 	if err := uc.publish(ctx, uc.deps.Events.Completed(cmd, result)); err != nil {
 		return 0, err
 	}
-	log.Info("vídeo processado", "frames", result.FrameCount, "zipSizeBytes", result.ZipSizeBytes)
+	log.Info("video processed", "frames", result.FrameCount, "zipSizeBytes", result.ZipSizeBytes)
 	return OutcomeCompleted, nil
 }
 
@@ -91,11 +91,11 @@ func (uc *ProcessVideo) handleFailure(ctx context.Context, log *slog.Logger, cmd
 	}
 
 	if perr.Retryable() && !domain.IsLastAttempt(cmd.Attempt) {
-		log.Warn("falha recuperável, vai para nova tentativa", "code", perr.Code, "err", perr)
+		log.Warn("recoverable failure, going to a new attempt", "code", perr.Code, "err", perr)
 		return OutcomeRetry, nil
 	}
 
-	log.Warn("falha definitiva", "code", perr.Code, "err", perr)
+	log.Warn("permanent failure", "code", perr.Code, "err", perr)
 	if err := uc.publish(ctx, uc.deps.Events.Failed(cmd, perr)); err != nil {
 		return 0, err
 	}
@@ -106,7 +106,7 @@ func (uc *ProcessVideo) handleFailure(ctx context.Context, log *slog.Logger, cmd
 }
 
 func (uc *ProcessVideo) process(ctx context.Context, cmd domain.ProcessCommand, dir string) (domain.Result, error) {
-	stepCtx, span := tracer.Start(ctx, "baixar e validar vídeo")
+	stepCtx, span := tracer.Start(ctx, "download and validate video")
 	src, info, err := uc.fetchSource(stepCtx, cmd, dir)
 	endSpan(span, err)
 	if err != nil {
@@ -196,14 +196,14 @@ func (uc *ProcessVideo) extractFrames(ctx context.Context, cmd domain.ProcessCom
 		return nil, err
 	}
 	if len(frames) == 0 {
-		return nil, domain.NewProcessingError(domain.CodeInvalidMedia, errors.New("nenhum frame extraído"))
+		return nil, domain.NewProcessingError(domain.CodeInvalidMedia, errors.New("no frame extracted"))
 	}
 	return frames, nil
 }
 
 func (uc *ProcessVideo) uploadThumbnail(ctx context.Context, cmd domain.ProcessCommand, src, dst string, at time.Duration) error {
 	if err := uc.deps.Extractor.Thumbnail(ctx, src, dst, at); err != nil {
-		return domain.NewProcessingError(domain.CodeFFmpeg, fmt.Errorf("miniatura: %w", err))
+		return domain.NewProcessingError(domain.CodeFFmpeg, fmt.Errorf("thumbnail: %w", err))
 	}
 	f, err := os.Open(dst)
 	if err != nil {
@@ -225,7 +225,7 @@ func (uc *ProcessVideo) publish(ctx context.Context, env messaging.Envelope) err
 
 func (uc *ProcessVideo) report(ctx context.Context, videoID string, pct int) {
 	if err := uc.deps.Progress.Report(ctx, videoID, pct); err != nil {
-		uc.deps.Logger.Debug("falha ao publicar progresso", "videoId", videoID, "err", err)
+		uc.deps.Logger.Debug("failed to publish progress", "videoId", videoID, "err", err)
 	}
 }
 

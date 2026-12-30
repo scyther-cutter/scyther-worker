@@ -16,7 +16,7 @@ const (
 	TypeFailed            = "evt.video.failed"
 )
 
-var ErrInvalidMessage = errors.New("mensagem inválida")
+var ErrInvalidMessage = errors.New("invalid message")
 
 type Envelope struct {
 	MessageID     string    `json:"messageId"`
@@ -109,7 +109,7 @@ func DecodeCommand(body []byte) (domain.ProcessCommand, error) {
 	case env.Attempt < 1 || env.Attempt > domain.MaxAttempts:
 		return cmd, fmt.Errorf("%w: attempt %d", ErrInvalidMessage, env.Attempt)
 	case p.VideoID == "" || p.UserID == "" || p.UserEmail == "" || p.SourceKey == "" || p.OriginalFilename == "":
-		return cmd, fmt.Errorf("%w: campo obrigatório ausente", ErrInvalidMessage)
+		return cmd, fmt.Errorf("%w: required field missing", ErrInvalidMessage)
 	case p.Execution != nil && *p.Execution < 0:
 		return cmd, fmt.Errorf("%w: execution %d", ErrInvalidMessage, *p.Execution)
 	case p.FPS < 0.1 || p.FPS > 5:
@@ -186,7 +186,7 @@ func (f Factory) NextAttempt(cmd domain.ProcessCommand) Envelope {
 func (e Envelope) JSON() []byte {
 	b, err := json.Marshal(e)
 	if err != nil {
-		panic(fmt.Sprintf("envelope %s não serializável: %v", e.Type, err))
+		panic(fmt.Sprintf("envelope %s not serializable: %v", e.Type, err))
 	}
 	return b
 }

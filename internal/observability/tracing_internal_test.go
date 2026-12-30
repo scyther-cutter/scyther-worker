@@ -14,7 +14,7 @@ func TestTracingFailsWhenExporterCannotStart(t *testing.T) {
 	original := newExporter
 	t.Cleanup(func() { newExporter = original })
 	newExporter = func(context.Context, string) (sdktrace.SpanExporter, error) {
-		return nil, errors.New("exporter quebrado")
+		return nil, errors.New("broken exporter")
 	}
 
 	var logs strings.Builder
@@ -25,7 +25,7 @@ func TestTracingFailsWhenExporterCannotStart(t *testing.T) {
 	if err := shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(logs.String(), "exporter quebrado") {
-		t.Fatalf("a falha do exporter deve ir para o log: %s", logs.String())
+	if !strings.Contains(logs.String(), "broken exporter") {
+		t.Fatalf("the exporter failure must go to the log: %s", logs.String())
 	}
 }

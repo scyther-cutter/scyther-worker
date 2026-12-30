@@ -32,7 +32,7 @@ var exit = os.Exit
 
 func main() {
 	if err := run(context.Background(), os.LookupEnv); err != nil {
-		slog.Error("worker encerrado com erro", "err", err)
+		slog.Error("worker stopped with an error", "err", err)
 		exit(1)
 	}
 }
@@ -40,7 +40,7 @@ func main() {
 func run(parent context.Context, lookup func(string) (string, bool)) error {
 	cfg, err := config.Load(lookup, runtime.NumCPU())
 	if err != nil {
-		return fmt.Errorf("configuração inválida:\n%w", err)
+		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
 	log := newLogger(cfg.LogLevel)
 
@@ -52,7 +52,7 @@ func run(parent context.Context, lookup func(string) (string, bool)) error {
 	metrics := observability.NewMetrics()
 
 	if err := os.MkdirAll(cfg.WorkDir, 0o700); err != nil {
-		return fmt.Errorf("criando WORK_DIR: %w", err)
+		return fmt.Errorf("creating WORK_DIR: %w", err)
 	}
 
 	storage, err := s3.New(ctx, s3.Config{
@@ -76,7 +76,7 @@ func run(parent context.Context, lookup func(string) (string, bool)) error {
 
 	conn, err := amqp091.Dial(cfg.AMQPURL)
 	if err != nil {
-		return fmt.Errorf("conectando ao RabbitMQ: %w", err)
+		return fmt.Errorf("connecting to RabbitMQ: %w", err)
 	}
 	defer conn.Close()
 
@@ -108,13 +108,13 @@ func run(parent context.Context, lookup func(string) (string, bool)) error {
 
 	ln, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
-		return fmt.Errorf("abrindo HTTP_ADDR: %w", err)
+		return fmt.Errorf("opening HTTP_ADDR: %w", err)
 	}
 	srv := &http.Server{Handler: httpserver.Handler(consumer.Consuming, metrics.Handler()), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
-	defer srv.Shutdown(context.Background())
+	defer srv.Shutdown(context.WithoutCancel(ctx))
 
-	log.Info("scyther-worker iniciado", "concurrency", cfg.Concurrency, "ffmpegThreads", cfg.FFmpegThreads)
+	log.Info("scyther-worker started", "concurrency", cfg.Concurrency, "ffmpegThreads", cfg.FFmpegThreads)
 	return consumer.Run(ctx, processVideo)
 }
 

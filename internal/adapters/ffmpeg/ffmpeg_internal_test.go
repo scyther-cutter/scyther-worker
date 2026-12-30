@@ -18,25 +18,25 @@ const sample = "../../../test/testdata/sample.mp4"
 func TestMissingBinaryIsNotInvalidMedia(t *testing.T) {
 	ctx := context.Background()
 
-	_, err := (&Probe{bin: "nao-existe-ffprobe"}).Probe(ctx, sample)
+	_, err := (&Probe{bin: "missing-ffprobe"}).Probe(ctx, sample)
 	if !errors.Is(err, exec.ErrNotFound) {
-		t.Errorf("Probe: esperava exec.ErrNotFound, veio %v", err)
+		t.Errorf("Probe: expected exec.ErrNotFound, got %v", err)
 	}
 
-	ex := &Extractor{bin: "nao-existe-ffmpeg", threads: 1}
+	ex := &Extractor{bin: "missing-ffmpeg", threads: 1}
 	if err := ex.Extract(ctx, sample, 1, domain.FrameJPEG, t.TempDir(), func(time.Duration) {}); !errors.Is(err, exec.ErrNotFound) {
-		t.Errorf("Extract: esperava exec.ErrNotFound, veio %v", err)
+		t.Errorf("Extract: expected exec.ErrNotFound, got %v", err)
 	}
 	if err := ex.Thumbnail(ctx, sample, filepath.Join(t.TempDir(), "t.jpg"), 0); !errors.Is(err, exec.ErrNotFound) {
-		t.Errorf("Thumbnail: esperava exec.ErrNotFound, veio %v", err)
+		t.Errorf("Thumbnail: expected exec.ErrNotFound, got %v", err)
 	}
 }
 
 func TestProbeRejectsOutputThatIsNotJSON(t *testing.T) {
-	// "echo" sai com sucesso e imprime os argumentos: simula um ffprobe com saída inesperada.
+	// "echo" exits successfully and prints its arguments: it mimics an ffprobe with unexpected output.
 	_, err := (&Probe{bin: "echo"}).Probe(context.Background(), sample)
 	if err == nil || errors.Is(err, ports.ErrInvalidMedia) {
-		t.Fatalf("saída não-JSON é erro inesperado, veio %v", err)
+		t.Fatalf("non-JSON output is an unexpected error, got %v", err)
 	}
 }
 
@@ -47,6 +47,6 @@ func TestReadProgressIgnoresOtherLinesAndNA(t *testing.T) {
 	readProgress(strings.NewReader(input), func(d time.Duration) { got = append(got, d) })
 
 	if len(got) != 2 || got[0] != 1500*time.Millisecond || got[1] != 3*time.Second {
-		t.Fatalf("progresso lido = %v, want [1.5s 3s]", got)
+		t.Fatalf("progress read = %v, want [1.5s 3s]", got)
 	}
 }

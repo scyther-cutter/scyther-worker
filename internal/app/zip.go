@@ -23,9 +23,9 @@ func uploadZip(ctx context.Context, storage ports.Storage, key string, frames []
 	}()
 
 	written, uploadErr := storage.UploadStream(ctx, key, pr)
-	// Destrava a goroutine se o upload parou no meio.
+	// Unblocks the goroutine if the upload stopped midway.
 	pr.Close()
-	zipErr := <-errc // espera a goroutine terminar antes de apagar o diretório
+	zipErr := <-errc // waits for the goroutine before removing the directory
 
 	if err := errors.Join(uploadErr, zipErr); err != nil {
 		return 0, err

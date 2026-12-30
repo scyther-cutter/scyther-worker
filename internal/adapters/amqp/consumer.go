@@ -59,10 +59,10 @@ type Consumer struct {
 func NewConsumer(conn channelOpener, cfg ConsumerConfig, publisher rawPublisher, events messaging.Factory, log *slog.Logger) (*Consumer, error) {
 	ch, err := conn.Channel()
 	if err != nil {
-		return nil, fmt.Errorf("abrindo canal de consumo: %w", err)
+		return nil, fmt.Errorf("opening the consume channel: %w", err)
 	}
 	if err := ch.Qos(cfg.Concurrency, 0, false); err != nil {
-		return nil, fmt.Errorf("configurando prefetch: %w", err)
+		return nil, fmt.Errorf("configuring prefetch: %w", err)
 	}
 	return &Consumer{
 		metrics:         cfg.Metrics,
@@ -80,13 +80,13 @@ func (c *Consumer) Consuming() bool { return c.consuming.Load() }
 func (c *Consumer) Run(ctx context.Context, handler Handler) error {
 	deliveries, err := c.ch.Consume(c.queue, consumerTag, false, false, false, false, nil)
 	if err != nil {
-		return fmt.Errorf("consumindo %s: %w", c.queue, err)
+		return fmt.Errorf("consuming %s: %w", c.queue, err)
 	}
 	c.consuming.Store(true)
 	defer c.consuming.Store(false)
 	c.log.Info("consumindo", "queue", c.queue)
 
-	// O SIGTERM não cancela os jobs na hora, só depois de ShutdownTimeout.
+	// SIGTERM does not cancel the jobs right away, only after ShutdownTimeout.
 	jobCtx, cancelJobs := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelJobs()
 	var jobs sync.WaitGroup
@@ -100,7 +100,7 @@ func (c *Consumer) Run(ctx context.Context, handler Handler) error {
 		case d, ok := <-deliveries:
 			if !ok {
 				jobs.Wait()
-				return errors.New("canal do RabbitMQ fechado")
+				return errors.New("RabbitMQ channel closed")
 			}
 			jobs.Add(1)
 			go func() {
@@ -112,8 +112,8 @@ func (c *Consumer) Run(ctx context.Context, handler Handler) error {
 }
 
 func (c *Consumer) shutdown(deliveries <-chan amqp.Delivery, jobs *sync.WaitGroup, cancelJobs func()) {
-	c.log.Info("desligando: parando de consumir", "timeout", c.shutdownTimeout.String())
-	// Se o Cancel falhar, o canal caiu e as mensagens sem ack já voltam para a fila.
+	c.log.Info("shutting down: stopping consumption", "timeout", c.shutdownTimeout.String())
+	// If Cancel fails, the channel is gone and the unacked messages are already back in the queue.
 	_ = c.ch.Cancel(consumerTag, false)
 	go requeueAll(deliveries)
 
@@ -126,13 +126,13 @@ func (c *Consumer) shutdown(deliveries <-chan amqp.Delivery, jobs *sync.WaitGrou
 	select {
 	case <-finished:
 	case <-time.After(c.shutdownTimeout):
-		c.log.Warn("prazo de desligamento vencido: cancelando jobs em curso")
+		c.log.Warn("shutdown deadline expired: cancelling in-flight jobs")
 		cancelJobs()
 		<-finished
 	}
 }
 
-// O canal precisa ser esvaziado até fechar, senão a biblioteca trava a conexão.
+// The channel must be drained until it closes, otherwise the library blocks the connection.
 func requeueAll(deliveries <-chan amqp.Delivery) {
 	for d := range deliveries {
 		_ = d.Nack(false, true)
@@ -159,8 +159,8 @@ func (c *Consumer) handle(ctx context.Context, handler Handler, d amqp.Delivery)
 
 	cmd, err := messaging.DecodeCommand(d.Body)
 	if err != nil {
-		c.log.Error("mensagem inválida, enviando para a DLQ", "err", err, "messageId", d.MessageId)
-		span.SetStatus(codes.Error, "mensagem inválida")
+		c.log.Error("invalid message, sending to the DLQ", "err", err, "messageId", d.MessageId)
+		span.SetStatus(codes.Error, "invalid message")
 		_ = d.Nack(false, false)
 		return
 	}
@@ -175,12 +175,12 @@ func (c *Consumer) handle(ctx context.Context, handler Handler, d amqp.Delivery)
 	switch {
 	case shouldRequeue(err):
 		outcome = "requeued"
-		log.Warn("devolvendo mensagem para a fila", "err", err)
+		log.Warn("returning the message to the queue", "err", err)
 		_ = d.Nack(false, true)
 
 	case err != nil:
 		outcome = "dead_letter"
-		log.Error("erro inesperado, enviando para a DLQ", "err", err)
+		log.Error("unexpected error, sending to the DLQ", "err", err)
 		_ = d.Nack(false, false)
 
 	case result == app.OutcomeRetry:
@@ -205,7 +205,7 @@ func shouldRequeue(err error) bool {
 
 func (c *Consumer) scheduleRetry(ctx context.Context, log *slog.Logger, d amqp.Delivery, cmd domain.ProcessCommand) {
 	if cmd.Attempt > len(retrySuffixes) {
-		log.Error("tentativa sem fila de espera, enviando para a DLQ")
+		log.Error("attempt has no wait queue, sending to the DLQ")
 		_ = d.Nack(false, false)
 		return
 	}
@@ -216,10 +216,10 @@ func (c *Consumer) scheduleRetry(ctx context.Context, log *slog.Logger, d amqp.D
 
 func (c *Consumer) republish(ctx context.Context, log *slog.Logger, d amqp.Delivery, queue string, msg amqp.Publishing) {
 	if err := c.publisher.PublishRaw(ctx, "", queue, msg); err != nil {
-		log.Warn("falha ao republicar, devolvendo para a fila", "queue", queue, "err", err)
+		log.Warn("republish failed, returning to the queue", "queue", queue, "err", err)
 		_ = d.Nack(false, true)
 		return
 	}
-	log.Info("mensagem republicada", "queue", queue)
+	log.Info("message republished", "queue", queue)
 	_ = d.Ack(false)
 }

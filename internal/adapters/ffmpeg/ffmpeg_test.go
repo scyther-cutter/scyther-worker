@@ -21,7 +21,7 @@ const notAVideo = "../../../test/testdata/not-a-video.mp4"
 func requireFFmpeg(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg não instalado")
+		t.Skip("ffmpeg not installed")
 	}
 }
 
@@ -32,10 +32,10 @@ func TestProbeReadsDurationAndSize(t *testing.T) {
 		t.Fatalf("Probe: %v", err)
 	}
 	if info.Duration < 2900*time.Millisecond || info.Duration > 3100*time.Millisecond {
-		t.Errorf("duração = %v, want ~3s", info.Duration)
+		t.Errorf("duration = %v, want ~3s", info.Duration)
 	}
 	if info.Width != 160 || info.Height != 120 {
-		t.Errorf("tamanho = %dx%d, want 160x120", info.Width, info.Height)
+		t.Errorf("size = %dx%d, want 160x120", info.Width, info.Height)
 	}
 }
 
@@ -43,7 +43,7 @@ func TestProbeRejectsNonVideo(t *testing.T) {
 	requireFFmpeg(t)
 	_, err := ffmpeg.NewProbe().Probe(context.Background(), notAVideo)
 	if !errors.Is(err, ports.ErrInvalidMedia) {
-		t.Fatalf("esperava ErrInvalidMedia, veio %v", err)
+		t.Fatalf("expected ErrInvalidMedia, got %v", err)
 	}
 }
 
@@ -75,10 +75,10 @@ func TestExtractWritesFramesAtRequestedFPS(t *testing.T) {
 				t.Fatalf("%d frames, want %d", len(files), c.want)
 			}
 			if filepath.Base(files[0]) != "frame_00001"+c.ext {
-				t.Errorf("primeiro frame = %s", filepath.Base(files[0]))
+				t.Errorf("first frame = %s", filepath.Base(files[0]))
 			}
 			if len(progress) == 0 || progress[len(progress)-1] < 2*time.Second {
-				t.Errorf("progresso deve chegar perto do fim do vídeo, veio %v", progress)
+				t.Errorf("progress must get close to the end of the video, got %v", progress)
 			}
 		})
 	}
@@ -88,7 +88,7 @@ func TestExtractFailsOnNonVideo(t *testing.T) {
 	requireFFmpeg(t)
 	err := ffmpeg.NewExtractor(1).Extract(context.Background(), notAVideo, 1, domain.FrameJPEG, t.TempDir(), func(time.Duration) {})
 	if err == nil {
-		t.Fatal("esperava erro do ffmpeg")
+		t.Fatal("expected an ffmpeg error")
 	}
 }
 
@@ -98,7 +98,7 @@ func TestExtractStopsWhenContextIsCanceled(t *testing.T) {
 	cancel()
 	err := ffmpeg.NewExtractor(1).Extract(ctx, sample, 1, domain.FrameJPEG, t.TempDir(), func(time.Duration) {})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("esperava context.Canceled, veio %v", err)
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
 
@@ -112,10 +112,10 @@ func TestThumbnailWritesSmallJPEG(t *testing.T) {
 
 	info, err := ffmpeg.NewProbe().Probe(context.Background(), dst)
 	if err == nil && info.Width != 320 {
-		t.Errorf("largura da miniatura = %d, want 320", info.Width)
+		t.Errorf("thumbnail width = %d, want 320", info.Width)
 	}
 	if st, err := os.Stat(dst); err != nil || st.Size() == 0 {
-		t.Fatalf("miniatura não gerada: %v", err)
+		t.Fatalf("thumbnail not generated: %v", err)
 	}
 }
 
@@ -123,7 +123,7 @@ func TestProbeRejectsAudioOnlyFile(t *testing.T) {
 	requireFFmpeg(t)
 	_, err := ffmpeg.NewProbe().Probe(context.Background(), "../../../test/testdata/audio-only.m4a")
 	if !errors.Is(err, ports.ErrInvalidMedia) {
-		t.Fatalf("arquivo só com áudio deve ser ErrInvalidMedia, veio %v", err)
+		t.Fatalf("an audio-only file must be ErrInvalidMedia, got %v", err)
 	}
 }
 
@@ -132,7 +132,7 @@ func TestProbeStopsWhenContextIsCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := ffmpeg.NewProbe().Probe(ctx, sample); !errors.Is(err, context.Canceled) {
-		t.Fatalf("esperava context.Canceled, veio %v", err)
+		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
 
@@ -141,12 +141,12 @@ func TestThumbnailFailures(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "thumb.jpg")
 
 	if err := ffmpeg.NewExtractor(1).Thumbnail(context.Background(), notAVideo, dst, 0); err == nil {
-		t.Error("miniatura de arquivo inválido deve falhar")
+		t.Error("a thumbnail of an invalid file must fail")
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := ffmpeg.NewExtractor(1).Thumbnail(ctx, sample, dst, 0); !errors.Is(err, context.Canceled) {
-		t.Errorf("esperava context.Canceled, veio %v", err)
+		t.Errorf("expected context.Canceled, got %v", err)
 	}
 }

@@ -8,9 +8,9 @@ linters:
         - (*net/http.Server).Shutdown
   exclusions:
     rules:
-      # Close em defer de arquivo lido, canal AMQP ou pipe: o erro não muda o resultado já obtido.
+      # Deferred Close of a read file, AMQP channel or pipe: the error does not change the result already obtained.
       - linters: [errcheck]
         text: "Error return value of `.*\\.Close` is not checked"
-      # Migrar para o transfermanager do SDK v2 fica fora do escopo da observabilidade.
+      # Moving to the SDK v2 transfermanager is out of scope for the observability work.
       - linters: [staticcheck]
         text: "SA1019: .*feature/s3/manager"

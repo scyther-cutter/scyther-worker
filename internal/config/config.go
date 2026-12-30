@@ -79,7 +79,7 @@ func (r *reader) str(key, def string) string {
 func (r *reader) required(key string) string {
 	v := r.str(key, "")
 	if v == "" {
-		r.errs = append(r.errs, fmt.Errorf("%s é obrigatória", key))
+		r.errs = append(r.errs, fmt.Errorf("%s is required", key))
 	}
 	return v
 }
@@ -91,7 +91,7 @@ func (r *reader) positiveInt(key string, def int) int {
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil || n <= 0 {
-		r.errs = append(r.errs, fmt.Errorf("%s deve ser um inteiro positivo, veio %q", key, v))
+		r.errs = append(r.errs, fmt.Errorf("%s must be a positive integer, got %q", key, v))
 		return def
 	}
 	return n
@@ -104,7 +104,7 @@ func (r *reader) duration(key string, def time.Duration) time.Duration {
 	}
 	d, err := time.ParseDuration(v)
 	if err != nil || d <= 0 {
-		r.errs = append(r.errs, fmt.Errorf("%s deve ser uma duração como 30s ou 10m, veio %q", key, v))
+		r.errs = append(r.errs, fmt.Errorf("%s must be a duration like 30s or 10m, got %q", key, v))
 		return def
 	}
 	return d
@@ -117,7 +117,7 @@ func (r *reader) boolean(key string, def bool) bool {
 	}
 	b, err := strconv.ParseBool(v)
 	if err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s deve ser true ou false, veio %q", key, v))
+		r.errs = append(r.errs, fmt.Errorf("%s must be true or false, got %q", key, v))
 		return def
 	}
 	return b
